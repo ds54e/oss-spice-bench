@@ -532,9 +532,14 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                 )
             ]
             xr_s2 = [r for r in xr_all if r.get("stage") == 2]
-            if xr_s2:
-                max_xa = max(r.get("attempt", 1) for r in xr_s2)
+            x_comp_atts = [att for (dk, ek, att) in comp_blocks if dk == d and ek == "xyce"]
+            x_all_atts = [r.get("attempt", 1) for r in xr_s2] + x_comp_atts
+            if x_all_atts:
+                max_xa = max(x_all_atts)
                 xr_eval = [r for r in xr_s2 if r.get("attempt", 1) == max_xa]
+                if not xr_eval and comp_blocks.get((d, "xyce", max_xa), {}).get("outcome") == "ABORTED":
+                    md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{x_adopted}`: latest attempt `{max_xa}` aborted |\n"
+                    continue
                 xr_meas = [r for r in xr_eval if r.get("repeat", 0) > 0]
                 if xr_meas:
                     xr_eval = xr_meas
