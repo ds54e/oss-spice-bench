@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bench.result/1",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "bench.result/1"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "manifest_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "cohort": {
+      "enum": [
+        "KNOWN",
+        "UNSEEN",
+        "SMOKE"
+      ]
+    },
+    "deck_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "deck_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1
+    },
+    "simulator": {
+      "enum": [
+        "ngspice",
+        "zams",
+        "xyce"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "binary_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "dockerfile_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "osdi_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "argv": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "solver": {
+      "type": "string",
+      "minLength": 1
+    },
+    "threads": {
+      "enum": [
+        1,
+        4,
+        8
+      ]
+    },
+    "setting": {
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "enum": [
+        "default",
+        "global_qualified",
+        "oracle",
+        "reference",
+        "stage1"
+      ]
+    },
+    "stage": {
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "block": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "order": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "repeat": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "solve_s": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "wall_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "exit_code": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "timed_out": {
+      "type": "boolean"
+    },
+    "status": {
+      "enum": [
+        "PASS",
+        "WRONG",
+        "ZAMS_REF_MISMATCH",
+        "INCONCLUSIVE",
+        "TIMEOUT",
+        "CRASH",
+        "DISPUTED",
+        "NOISY"
+      ]
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "memory_peak_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maxrss_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "steal_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "calib_before": {
+      "type": "object",
+      "properties": {
+        "pointer_chase_ns": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "stream_triad_gbs": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "quick": {
+          "const": false
+        }
+      },
+      "required": [
+        "pointer_chase_ns",
+        "stream_triad_gbs",
+        "quick"
+      ],
+      "additionalProperties": false
+    },
+    "calib_after": {
+      "type": "object",
+      "properties": {
+        "pointer_chase_ns": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "stream_triad_gbs": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "quick": {
+          "const": false
+        }
+      },
+      "required": [
+        "pointer_chase_ns",
+        "stream_triad_gbs",
+        "quick"
+      ],
+      "additionalProperties": false
+    },
+    "accuracy": {
+      "type": "object"
+    },
+    "reference": {
+      "type": "object"
+    },
+    "parity_status": {
+      "enum": [
+        "PASS",
+        "QUARANTINED"
+      ]
+    },
+    "noise_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "instance": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "started_at": {
+      "type": "string",
+      "minLength": 1,
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "schema_version",
+    "run_id",
+    "manifest_sha256",
+    "cohort",
+    "deck_id",
+    "deck_sha256",
+    "license",
+    "simulator",
+    "version",
+    "binary_sha256",
+    "dockerfile_sha256",
+    "osdi_sha256",
+    "argv",
+    "solver",
+    "threads",
+    "setting",
+    "role",
+    "stage",
+    "block",
+    "order",
+    "repeat",
+    "solve_s",
+    "wall_s",
+    "exit_code",
+    "timed_out",
+    "status",
+    "reason",
+    "memory_peak_bytes",
+    "maxrss_bytes",
+    "steal_pct",
+    "calib_before",
+    "calib_after",
+    "accuracy",
+    "reference",
+    "parity_status",
+    "noise_flags",
+    "instance",
+    "started_at"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "simulator": {
+            "const": "ngspice"
+          }
+        }
+      },
+      "then": {
+        "required": ["source_sha256"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "CRASH"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "simulator": {
+            "const": "zams"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "osdi_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "timed_out": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "TIMEOUT"
+          }
+        }
+      }
+    }
+  ]
+}

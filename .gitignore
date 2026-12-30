@@ -1,0 +1,6 @@
+.cache/
+work/
+tmp/
+__pycache__/
+*.raw
+calib
