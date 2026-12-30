@@ -494,35 +494,71 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
         "> **Anchor & oracle survivorship disclosure**: v0.2 Core uses `ngspice-47` (`klu-1e-4` / `ref-a` vs `ref-b`) "
         "as both the speed denominator and admission gatekeeper, which introduces `ngspice` survivorship bias. "
         "Circuits excluded due to `ngspice-47` failure or self-disagreement (e.g., `caravel-ring-osc`, "
-        "`openfasoc-pmu-6stage`) are disclosed in `manifest_v02.json` (`rejected_candidates`); symmetric Dual-Oracle "
-        "(`ngspice` OR `Xyce`) and a pre-frozen `ngspice`-failed track are scheduled for `v0.3`.\n"
+        "`openfasoc-pmu-6stage`) are disclosed in the active frozen manifest (`rejected_candidates`); symmetric "
+        "Dual-Oracle (`ngspice` OR `Xyce`) and a pre-frozen `ngspice`-failed track are scheduled for `v0.3`.\n"
     )
     # Page-2 Independent Xyce Cross-Check appendix (reuses Xyce Pair-VM rows at $0 extra AWS cost)
     xyce_rows_all = [r for r in rows if r.get("engine_id") == "xyce"]
     if xyce_rows_all:
+        xsel = selections.get("xyce") or {}
+        x_def = (state.get("default_slots") or {}).get("xyce") or default_slot_for("xyce")
+        x_adopted = xsel.get("setting") if xsel.get("qualified") else x_def
         md += "\n## Page 2 — Independent `Xyce` vs `ngspice-47` Reference Cross-Check\n\n"
         md += "| Deck | Cohort | Cross-Check Status | Slot & Detail |\n"
         md += "| :--- | :---: | :---: | :--- |\n"
         for d in sorted(decks_meta):
             coh = "GATE_ONLY" if admissions.get(d) == "GATE_ONLY" else decks_meta[d]
             if d in disputed:
-                md += f"| `{d}` | `{coh}` | `DISPUTED_REF` | Anchor `ref-a`/`ref-b` disputed |\n"
+                disp_rows = [
+                    r for r in rows
+                    if r["deck_id"] == d and r.get("stage") == 0 and r.get("role") == "reference"
+                ]
+                d_rsn = (disp_rows[-1].get("reason") if disp_rows else None) or "reference disputed"
+                d_rsn = " ".join(str(d_rsn).splitlines()).replace("|", "/")
+                md += f"| `{d}` | `{coh}` | `DISPUTED_REF` | {d_rsn} |\n"
                 continue
-            xr = [r for r in xyce_rows_all if r["deck_id"] == d]
-            pass_xr = [r for r in xr if r["status"] == "PASS"]
-            wrong_xr = [r for r in xr if r["status"] == "WRONG"]
-            if pass_xr:
-                best = pass_xr[-1]
-                md += f"| `{d}` | `{coh}` | `XYCE_AGREES` | `{best.get('setting')}` passed v0.2 accuracy gate vs `ngspice ref-a` |\n"
-            elif wrong_xr:
-                w = wrong_xr[-1]
-                rsn = (w.get("reason") or "accuracy mismatch").replace("|", "/")
-                md += f"| `{d}` | `{coh}` | `XYCE_NGSPICE_DISCREPANCY` | `{w.get('setting')}` disagreed with `ngspice ref-a` (`{rsn}`; single-voter flag, not auto-dispute) |\n"
-            elif xr:
-                last = xr[-1]
-                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{last.get('setting')}`: `{last.get('status')}` |\n"
+            if f"xyce|{x_adopted}|{d}" in step0_q:
+                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{x_adopted}`: `QUARANTINED_STEP0` |\n"
+                continue
+            # Strictly evaluate xyce's adopted setting and valid (non-orphaned) latest attempt rows
+            xr_all = [
+                r for r in xyce_rows_all
+                if r["deck_id"] == d and r.get("setting") == x_adopted
+                and not (
+                    r.get("stage") == 2
+                    and comp_blocks.get((d, "xyce", r.get("attempt", 1)))
+                    and comp_blocks[(d, "xyce", r.get("attempt", 1))].get("pair_id")
+                    and r.get("pair_id") != comp_blocks[(d, "xyce", r.get("attempt", 1))]["pair_id"]
+                )
+            ]
+            xr_s2 = [r for r in xr_all if r.get("stage") == 2]
+            if xr_s2:
+                max_xa = max(r.get("attempt", 1) for r in xr_s2)
+                xr_eval = [r for r in xr_s2 if r.get("attempt", 1) == max_xa]
+                xr_meas = [r for r in xr_eval if r.get("repeat", 0) > 0]
+                if xr_meas:
+                    xr_eval = xr_meas
             else:
-                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | No `xyce` observation |\n"
+                xr_eval = [r for r in xr_all if r.get("stage") == 1]
+
+            def _is_waveform_wrong(row):
+                if row.get("status") != "WRONG":
+                    return False
+                acc = row.get("accuracy")
+                return isinstance(acc, dict) and acc.get("status") == "WRONG"
+
+            if xr_eval and all(r.get("status") == "PASS" for r in xr_eval):
+                md += f"| `{d}` | `{coh}` | `XYCE_AGREES` | `{x_adopted}` passed v0.2 accuracy gate vs `ngspice ref-a` |\n"
+            elif any(_is_waveform_wrong(r) for r in xr_eval):
+                w = [r for r in xr_eval if _is_waveform_wrong(r)][-1]
+                rsn = " ".join(str(w.get("reason") or "accuracy mismatch").splitlines()).replace("|", "/")
+                md += f"| `{d}` | `{coh}` | `XYCE_NGSPICE_DISCREPANCY` | `{x_adopted}` disagreed with `ngspice ref-a` (`{rsn}`; single-voter flag, not auto-dispute) |\n"
+            elif xr_eval:
+                last = xr_eval[-1]
+                rsn = " ".join(str(last.get("reason") or last.get("status") or "unavailable").splitlines()).replace("|", "/")
+                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{x_adopted}`: `{last.get('status')}` ({rsn}) |\n"
+            else:
+                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | No `{x_adopted}` observation |\n"
     if page2_tmax:
         md += "\n## Page 2 — Unranked M× TMAX Anchor Diagnostic\n\n"
         for item in page2_tmax:

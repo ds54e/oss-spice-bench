@@ -753,19 +753,35 @@ class V02RunnerIntegrationTests(unittest.TestCase):
                 for r in r_k1.rows
             ))
 
-            # 6. Page-1 survivorship disclosure + Page-2 Xyce cross-check appendix from Pair-VM rows
+            # 6. Page-1 survivorship disclosure + Page-2 Xyce cross-check appendix (adopted-only, waveform-WRONG vs missing-raw, disputed reason)
             xy_rows = [
                 {"deck_id": "d-ok", "cohort": "KNOWN", "engine_id": "xyce", "stage": 1, "setting": "reltol-1e-4-np4",
                  "repeat": 0, "attempt": 1, "status": "PASS", "wall_s": 25.0, "version": "7.10"},
+                # Stale non-adopted PASS row MUST NOT mask adopted setting's waveform WRONG!
+                {"deck_id": "d-diff", "cohort": "UNSEEN", "engine_id": "xyce", "stage": 1, "setting": "default-np1",
+                 "repeat": 0, "attempt": 1, "status": "PASS", "wall_s": 20.0, "version": "7.10"},
                 {"deck_id": "d-diff", "cohort": "UNSEEN", "engine_id": "xyce", "stage": 1, "setting": "reltol-1e-4-np4",
-                 "repeat": 0, "attempt": 1, "status": "WRONG", "reason": "v(out) peak", "wall_s": 30.0, "version": "7.10"},
+                 "repeat": 0, "attempt": 1, "status": "WRONG", "reason": "v(out) peak",
+                 "accuracy": {"status": "WRONG", "reason": "v(out) peak"}, "wall_s": 30.0, "version": "7.10"},
+                # Missing out.raw (no accuracy evaluation) MUST report UNAVAILABLE, NOT XYCE_NGSPICE_DISCREPANCY!
+                {"deck_id": "d-noraw", "cohort": "UNSEEN", "engine_id": "xyce", "stage": 1, "setting": "reltol-1e-4-np4",
+                 "repeat": 0, "attempt": 1, "status": "WRONG", "reason": "missing out.raw",
+                 "accuracy": {}, "wall_s": 5.0, "version": "7.10"},
+                {"deck_id": "d-fd", "cohort": "KNOWN", "engine_id": "ngspice-47", "stage": 0, "role": "reference",
+                 "setting": "default", "repeat": 0, "attempt": 1, "status": "DISPUTED", "reason": "FD oracle failed"},
             ]
-            xy_state = {"admissions": {"d-ok": "TIMED_CORE", "d-diff": "TIMED_CORE"}, "deck_cohorts": {"d-ok": "KNOWN", "d-diff": "UNSEEN"}}
+            xy_state = {
+                "admissions": {"d-ok": "TIMED_CORE", "d-diff": "TIMED_CORE", "d-noraw": "TIMED_CORE", "d-fd": "INELIGIBLE"},
+                "deck_cohorts": {"d-ok": "KNOWN", "d-diff": "UNSEEN", "d-noraw": "UNSEEN", "d-fd": "KNOWN"},
+                "disputed_decks": ["d-fd"],
+                "selections": {"xyce": {"qualified": True, "setting": "reltol-1e-4-np4"}},
+            }
             rep_xy = v2r.render_v02_report_from_rows(xy_rows, xy_state)
             self.assertIn("Anchor & oracle survivorship disclosure", rep_xy)
-            self.assertIn("`XYCE_AGREES`", rep_xy)
-            self.assertIn("`XYCE_NGSPICE_DISCREPANCY`", rep_xy)
-            self.assertIn("v(out) peak", rep_xy)
+            self.assertIn("| `d-ok` | `KNOWN` | `XYCE_AGREES` |", rep_xy)
+            self.assertIn("| `d-diff` | `UNSEEN` | `XYCE_NGSPICE_DISCREPANCY` |", rep_xy)
+            self.assertIn("| `d-noraw` | `UNSEEN` | `UNAVAILABLE` |", rep_xy)
+            self.assertIn("| `d-fd` | `KNOWN` | `DISPUTED_REF` | FD oracle failed |", rep_xy)
 
             # Missing explicit --ref-state MUST raise FileNotFoundError (never silently skip!)
             r_miss = v2r.V02Runner(
