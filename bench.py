@@ -1477,7 +1477,9 @@ def main():
     p.add_argument("--slots-json", type=Path, default=None,
                    help="optional JSON file specifying {slots_by_engine, slot_metadata} for --protocol v0.2")
     p.add_argument("--ref-state", type=Path, default=None,
-                   help="optional shared Reference VM state JSON for --protocol v0.2 Pair VMs")
+                   help="optional shared Reference VM state JSON(.gz) for --protocol v0.2 Pair VMs")
+    p.add_argument("--ref-only", action="store_true",
+                   help="Shared Reference VM mode for --protocol v0.2 (Step-0 + refs + admission + ref_state.json.gz)")
     args = p.parse_args()
     if args.budget_s <= 0:
         p.error("--budget-s must be positive")
@@ -1512,7 +1514,7 @@ def main():
             p.error("invalid selection")
 
     # CRITICAL: --ngspice-only-preflight ALWAYS takes precedence so contestants NEVER touch UNSEEN pre-freeze!
-    if args.ngspice_only_preflight:
+    if args.ngspice_only_preflight and args.protocol != "v0.2":
         runner = Runner(args, m)
         try:
             if not runner.run():
@@ -1525,8 +1527,25 @@ def main():
         import host_runner
         import v02_runner
 
+        out_run_dir = Path(args.output).resolve() / args.run_id
+        out_run_dir.mkdir(parents=True, exist_ok=True)
+        # Restore presigned v0.2 resume state / ref_state / completed rows on fresh S3 VM
+        if args.resume and args.cache_url_file and args.cache_url_file.is_file():
+            idx_url = args.cache_url_file.read_text().strip()
+            with urlopen(idx_url, timeout=60) as resp:
+                urls = json.loads(resp.read().decode("utf-8"))
+            for rel_name, signed_url in urls.items():
+                safe_name = Path(rel_name).name
+                if safe_name != rel_name or safe_name.startswith("."):
+                    continue
+                dest = out_run_dir / safe_name
+                if not dest.exists():
+                    with urlopen(signed_url, timeout=120) as src, dest.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+
         sims_root = Path(__file__).resolve().parent / "simulators"
-        specs = {eng: host_runner.load_adapter(sims_root / eng) for eng in args.engines}
+        eng_list = ["ngspice-47"] if args.ngspice_only_preflight else list(args.engines)
+        specs = {eng: host_runner.load_adapter(sims_root / eng) for eng in eng_list}
         slots_by_engine = None
         slot_metadata = None
         if args.slots_json:
@@ -1541,7 +1560,8 @@ def main():
             exec_wrapper_path=args.exec_wrapper, allow_unwrapped_dev=args.allow_unwrapped_dev,
             specs=specs, slots_by_engine=slots_by_engine, slot_metadata=slot_metadata,
             memory_limit=f"{mem_gb}g", resume=args.resume, s3_prefix=args.s3_prefix,
-            ref_state_path=args.ref_state,
+            ref_state_path=args.ref_state, ref_only=args.ref_only,
+            preflight_mode=args.ngspice_only_preflight,
             calibrate_fn=calibrate if shutil.which("calib") else None,
         )
         try:

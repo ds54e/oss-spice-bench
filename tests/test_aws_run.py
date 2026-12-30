@@ -443,3 +443,63 @@ class SSH(unittest.TestCase):
             "!! simulators/xyce/__pycache__/runcpython-312.pyc\n", head, head, f"{head}\t{ref}\n"
         ]):
             a.verify_public_freeze_tag("https://example.org/osb", "manifest-freeze-v0.2", ("bench.py", "simulators"))
+
+    def test_v02_preflight_guest_script_c8a_default_and_aws_cli(self):
+        from test_fetch import fixture
+        import verify_v02 as v2
+
+        m = fixture()
+        m["schema_version"] = "oss-spice-bench.manifest/2"
+        m["manifest_tag"] = "manifest-freeze-v0.2"
+        m["accuracy_gates"] = dict(v2.ACCURACY_GATES_V02)
+        for i, d in enumerate(m["cohorts"]["cohort_b_unseen"]):
+            d["id"] = f"v02-unseen-{i}"
+        for d in m["cohorts"]["cohort_a_known"] + m["cohorts"]["cohort_b_unseen"]:
+            d["domain"] = "analog"
+            d["supply_sources"] = ["i(vdd)"]
+            d["recipe"]["analysis"] = "sim"
+            d["recipe"]["stop_s"] = 1.0
+            d["recipe"]["tmax_s"] = 0.01
+            d["recipe"]["uic"] = False
+            d["recipe"]["score"] = {"vectors": ["v(x)"]}
+
+        mf = self.root / "manifest.json"
+        mf.write_text(json.dumps(m))
+        key = self.root / "id_ed25519"
+        key.write_text("k")
+        ref_st = self.root / "ref_state.json.gz"
+        ref_st.write_bytes(b"gz")
+        args = SimpleNamespace(
+            run_id="v02-test", s3_bucket="example-bucket", repo="https://example.org/osb",
+            subnet="subnet", ami="ami", security_group="sg", profile="profile",
+            transport="s3", protocol="v0.2", engines=["ngspice-47", "xyce"],
+            resume=False, kill_test=False, max_budget_usd=25, hours=6,
+            manifest_tag="manifest-freeze-v0.2", ref_only=True, ref_state=None,
+            ngspice_only_preflight=False, preflight_refs=False,
+        )
+        old = Path.cwd()
+        os.chdir(self.root)
+        try:
+            body = a.user_data(args, "vm-1")
+            req = a.launch_request(args, body)
+            self.assertEqual(req["InstanceType"], "c8a.2xlarge")
+            self.assertIn("--memory-max 12G", body)
+            self.assertIn("size=2G", body)
+            self.assertIn("public.ecr.aws/aws-cli/aws-cli:2.24.22@sha256:", body)
+            self.assertIn("fetch.py --fetch --protocol v0.2", body)
+            self.assertIn("--ref-only", body)
+            subprocess.run(["bash", "-n"], input=body, text=True, check=True)
+
+            # Preflight accepts v0.2 manifest when protocol="v0.2"
+            args_ssh = SimpleNamespace(
+                **{**vars(args), "transport": "ssh", "ssh_key": key, "ref_state": ref_st,
+                   "ngspice_only_preflight": True}
+            )
+            a.preflight(args_ssh)
+            pf_script = a.ssh_script(args_ssh)
+            self.assertIn("simulators/ngspice-47", pf_script)
+            self.assertNotIn("simulators/xyce", pf_script)
+            self.assertIn("--ref-state /home/ubuntu/ref_state.json.gz", pf_script)
+            subprocess.run(["bash", "-n"], input=pf_script, text=True, check=True)
+        finally:
+            os.chdir(old)

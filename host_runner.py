@@ -296,7 +296,14 @@ def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=
     if container_name:
         cmd.extend(["--name", container_name])
     if pdk_dir is not None:
-        cmd.extend(["-v", f"{Path(pdk_dir).resolve()}:/pdk:ro"])
+        pdk_root = Path(pdk_dir).resolve()
+        # Data-isolation: mount ONLY the PDK subdir (e.g. sky130A) when present so containers
+        # running KNOWN decks can never read UNSEEN .sp netlists from the parent inputs directory.
+        sky_sub = pdk_root / "sky130A"
+        if sky_sub.is_dir():
+            cmd.extend(["-v", f"{sky_sub}:/pdk/sky130A:ro"])
+        else:
+            cmd.extend(["-v", f"{pdk_root}:/pdk:ro"])
     if exec_wrapper_path is not None:
         mdir = Path(meta_dir).resolve() if meta_dir is not None else Path(out_dir).resolve()
         if exec_nonce is not None:
@@ -306,7 +313,12 @@ def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=
             "-v", f"{mdir}:/work/meta",
             "--entrypoint", "/usr/local/bin/osb-exec",
         ])
-    cmd.append(spec.image_ref)
+    run_image = (
+        spec.image_digest
+        if (spec.image_digest and ("sha256:" in str(spec.image_digest)))
+        else spec.image_ref
+    )
+    cmd.append(run_image)
     if exec_wrapper_path is not None:
         cmd.extend(["--meta", "/work/meta/exec.json", "/usr/local/bin/osb-adapter-run"])
     cmd.extend(["--deck", "/work/deck.sp", "--raw", "/work/out/out.raw", "--threads", t_str])
@@ -321,13 +333,19 @@ def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=
 
 def measure_container_startup_overhead(runtime, spec, *, repeats=3):
     """Measure median container launch/teardown overhead via entrypoint true no-op."""
+    run_image = (
+        spec.image_digest
+        if (spec.image_digest and ("sha256:" in str(spec.image_digest)))
+        else spec.image_ref
+    )
     samples = []
     for _ in range(repeats):
         t0 = time.monotonic_ns()
-        subprocess.run(
-            [runtime, "run", "--rm", "--network=none", "--entrypoint", "true", spec.image_ref],
-            capture_output=True, timeout=30,
-        )
+        cmd = [runtime, "run", "--rm"]
+        if runtime == "podman":
+            cmd.extend(["--security-opt", "label=disable"])
+        cmd.extend(["--network=none", "--entrypoint", "true", run_image])
+        subprocess.run(cmd, capture_output=True, timeout=30)
         samples.append((time.monotonic_ns() - t0) / 1e9)
     return statistics.median(samples) if samples else 0.0
 

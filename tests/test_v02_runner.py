@@ -23,6 +23,7 @@ import fetch
 import host_runner as hr
 from test_fetch import fixture
 import v02_runner as v2r
+import verify_v02 as v2
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,7 +56,11 @@ def _validate_row_against_schema(row, schema):
 
 def _sine_plot(offset=0.0, stop=1.0):
     t = [stop * i / 100.0 for i in range(101)]
-    return {"time": t, "v(x)": [0.9 + offset + 0.5 * (i / 100.0) for i in range(101)]}
+    return {
+        "time": t,
+        "v(x)": [0.9 + offset + 0.5 * (i / 100.0) for i in range(101)],
+        "i(vdd)": [-1e-3 for _ in range(101)],
+    }
 
 
 def _step0_plot(deck_text, *, buggy_ng_res_ac=False):
@@ -85,8 +90,12 @@ class V02RunnerIntegrationTests(unittest.TestCase):
         m = fixture()
         m["schema_version"] = "oss-spice-bench.manifest/2"
         m["manifest_tag"] = "manifest-freeze-v0.2"
+        m["accuracy_gates"] = dict(v2.ACCURACY_GATES_V02)
+        for i, d in enumerate(m["cohorts"]["cohort_b_unseen"]):
+            d["id"] = f"v02-unseen-{i}"
         for d in m["cohorts"]["cohort_a_known"] + m["cohorts"]["cohort_b_unseen"]:
             d["domain"] = "analog"
+            d["supply_sources"] = ["i(vdd)"]
             d["recipe"]["analysis"] = "sim"
             d["recipe"]["stop_s"] = 1.0
             d["recipe"]["tmax_s"] = 0.01
@@ -295,22 +304,195 @@ class V02RunnerIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
             m = self._make_manifest(p)
-            # v0.2 manifest with 7 KNOWN / 4 UNSEEN validates cleanly under protocol="v0.2"
+            # v0.2 manifest validates strictly under protocol="v0.2" & protocol="auto"
             self.assertEqual(fetch.validate_manifest(m, protocol="v0.2"), "FROZEN_READY")
+            self.assertEqual(fetch.validate_manifest(m, protocol="auto"), "FROZEN_READY")
+            # Rejects v0.1 published deck reused in v0.2 UNSEEN!
+            m_bad_unseen = json.loads(json.dumps(m))
+            m_bad_unseen["cohorts"]["cohort_b_unseen"][0]["id"] = "openram-1k-sram"
+            with self.assertRaisesRegex(ValueError, "v0.1 published"):
+                fetch.validate_manifest(m_bad_unseen, protocol="v0.2")
+            # Rejects missing supply_sources on transient v0.2 deck!
+            m_bad_sup = json.loads(json.dumps(m))
+            del m_bad_sup["cohorts"]["cohort_a_known"][0]["supply_sources"]
+            with self.assertRaisesRegex(ValueError, "supply_sources"):
+                fetch.validate_manifest(m_bad_sup, protocol="v0.2")
+
             mf = p / "manifest_v02.json"
             mf.write_text(json.dumps(m))
-            # --ngspice-only-preflight MUST take precedence over --protocol v0.2 (never calls V02Runner!)
+            # --protocol v0.2 --ngspice-only-preflight runs container-based anchor-only V02Runner(preflight_mode=True)!
             argv = [
                 "bench.py", "--manifest", str(mf), "--inputs", str(p), "--output", str(p),
                 "--run-id", "pf", "--instance", "vm1", "--deadline", "9999999999",
-                "--protocol", "v0.2", "--ngspice-only-preflight",
+                "--protocol", "v0.2", "--ngspice-only-preflight", "--allow-unwrapped-dev",
+                "--engines", "ngspice-47", "zams",
             ]
             with patch("sys.argv", argv), \
-                 patch.object(bench.Runner, "run", return_value=True) as v1_pref, \
+                 patch.object(bench.Runner, "run") as v1_pref, \
                  patch("v02_runner.V02Runner") as v2_cls:
                 bench.main()
-                v1_pref.assert_called_once()
-                v2_cls.assert_not_called()
+                v1_pref.assert_not_called()
+                v2_cls.assert_called_once()
+                kw = v2_cls.call_args.kwargs
+                self.assertTrue(kw["preflight_mode"])
+                self.assertEqual(list(kw["specs"].keys()), ["ngspice-47"])
+
+    def test_ref_only_export_import_scale_m_and_fd_oracle_disputed_global(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "in"
+            out_ref = Path(tmp) / "out_ref"
+            out_pair = Path(tmp) / "out_pair"
+            root.mkdir()
+            out_ref.mkdir()
+            out_pair.mkdir()
+            m = self._make_manifest(root)
+            k0 = m["cohorts"]["cohort_a_known"][0]["id"]
+            m["cohorts"]["cohort_a_known"][0]["recipe"]["scale_m"] = "1e-6"
+            (root / (k0 + ".sp")).write_text("Xr1 a 0 0 sky130_fd_pr__res_high_po_0p35 w=0.35 l=10\n")
+            wrapper = Path(tmp) / "osb-exec"
+            wrapper.write_bytes(b"ELF")
+            specs = {
+                eng: hr.AdapterSpec(
+                    engine_id=eng, adapter_version="v0.2", license_engine="Apache-2.0",
+                    model_backend="test", supports_threads=(8,), supports_pdks=("sky130A",),
+                    directory=root, image_ref=f"osb-{eng}:test", image_digest="sha256:test",
+                )
+                for eng in ("ngspice-47", "xyce")
+            }
+
+            adm_saw_scale = {"ok": False}
+            ref_calls = {"count": 0}
+
+            def run_fn(spec, deck_path, *, setting="default", **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                if spec.engine_id == "ngspice-47" and setting in ("ref-a", "ref-b"):
+                    ref_calls["count"] += 1
+                if spec.engine_id == "ngspice-47" and title == k0 and setting == "klu-1e-4":
+                    adm_saw_scale["ok"] = (".option scale=1e-6" in txt)
+                return {"status": None, "reason": None, "wall_s": 25.0, "outer_wall_s": 25.1, "cpu_s": 100.0, "effective_cores": 4.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            # 1. Shared Reference VM (--ref-only) exports ref_state.json.gz + checks anchor admission got .option scale=1e-6!
+            r_ref = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out_ref, run_id="ref-vm", instance_id="i-ref", boot_id="b-ref",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "xyce": ["default-np1", "reltol-1e-4-np4"]},
+                ref_only=True, run_container_fn=run_fn,
+            )
+            r_ref.run()
+            self.assertTrue(adm_saw_scale["ok"])
+            ref_gz = r_ref.out / "ref_state.json.gz"
+            self.assertTrue(ref_gz.is_file())
+            self.assertTrue((r_ref.out / "complete.done").is_file())
+            refs_after_ref_vm = ref_calls["count"]
+            self.assertGreater(refs_after_ref_vm, 0)
+
+            # 2. Pair VM imports --ref-state -> ZERO redundant ngspice ref-a/ref-b runs, Xyce default-np1/4 MPI reported accurately!
+            r_pair = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out_pair, run_id="pair-xyce", instance_id="i-p1", boot_id="b-p1",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "xyce": ["default-np1", "reltol-1e-4-np4"]},
+                ref_state_path=ref_gz, run_container_fn=run_fn,
+            )
+            r_pair.run()
+            self.assertEqual(ref_calls["count"], refs_after_ref_vm)
+            rep = (r_pair.out / "report.md").read_text()
+            self.assertIn("`default-np1`", rep)
+            self.assertIn("| 1 MPI / 4.00c |", rep)
+            self.assertIn("| `6/6` PASS |", rep)
+            self.assertIn("med ", rep)
+
+            # 3. Anchor FD oracle divergence MUST mark deck DISPUTED_REF globally (NEVER blame contestant!)
+            def bad_fd_run(spec, deck_path, **kw):
+                txt = Path(deck_path).read_text()
+                if " fd_1." in txt and "res_high_po_0p35" in txt:
+                    return {"status": "CRASH", "reason": "op failed", "wall_s": 0.1, "exit_code": 1, "timed_out": False, "steal_pct": 0.0}, None
+                return run_fn(spec, deck_path, **kw)
+
+            r_fd = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out_pair, run_id="fd-disp", instance_id="i-fd", boot_id="b-fd",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "xyce": ["default-np1"]},
+                ref_only=True, run_container_fn=bad_fd_run,
+            )
+            r_fd.run()
+            self.assertIn(k0, r_fd.disputed_decks)
+            self.assertNotIn(("xyce", "default-np1", k0), r_fd.step0_quarantined)
+
+    def test_resume_preserves_flaky_and_purges_partial_interrupted_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "in"
+            out = Path(tmp) / "out"
+            root.mkdir()
+            out.mkdir()
+            m = self._make_manifest(root)
+            k0 = m["cohorts"]["cohort_a_known"][0]["id"]
+            k1 = m["cohorts"]["cohort_a_known"][1]["id"]
+            wrapper = Path(tmp) / "osb-exec"
+            wrapper.write_bytes(b"ELF")
+            specs = {
+                eng: hr.AdapterSpec(
+                    engine_id=eng, adapter_version="v0.2", license_engine="Apache-2.0",
+                    model_backend="test", supports_threads=(8,), supports_pdks=("sky130A",),
+                    directory=root, image_ref=f"osb-{eng}:test", image_digest="sha256:test",
+                )
+                for eng in ("ngspice-47", "zams")
+            }
+
+            stage2_hits = {k0: 0, k1: 0}
+            crash_once = {"k1_mid": False}
+
+            def run_fn(spec, deck_path, *, setting="default", **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                if spec.engine_id == "zams" and title == k0:
+                    stage2_hits[k0] += 1
+                    # Pass Stage-1 (hit 1), then fail Stage-2 repeat 1 (hit 3) -> FLAKY!
+                    if stage2_hits[k0] == 3:
+                        return {"status": "CRASH", "reason": "mid-block crash", "wall_s": 1.0, "exit_code": 139, "timed_out": False, "steal_pct": 0.0}, None
+                if spec.engine_id == "zams" and title == k1:
+                    stage2_hits[k1] += 1
+                    # Pass Stage-1 (hit 1), pass warmup + rep 1 (hits 2-3), simulate VM deadline on rep 2 (hit 4)!
+                    if stage2_hits[k1] == 4 and not crash_once["k1_mid"]:
+                        crash_once["k1_mid"] = True
+                        raise v2r.V02Deadline("mid-block vm stop")
+                return {"status": None, "reason": None, "wall_s": 20.0, "outer_wall_s": 20.1, "cpu_s": 80.0, "effective_cores": 4.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            r1 = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="flaky-res", instance_id="i-vm1", boot_id="b-vm1",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                run_container_fn=run_fn,
+            )
+            with self.assertRaises(v2r.V02Deadline):
+                r1.run()
+            hits_k0_before = stage2_hits[k0]
+
+            # Fresh VM resume (DIFFERENT instance_id/boot_id!):
+            # 1) k0 FLAKY MUST NOT be re-run or overwritten!
+            # 2) k1 partial block MUST be purged & re-run cleanly (4 exact measured rows, NO duplicates, disk==memory report!)
+            r2 = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="flaky-res", instance_id="i-vm2", boot_id="b-vm2",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                resume=True, specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                run_container_fn=run_fn,
+            )
+            r2.run()
+            self.assertEqual(stage2_hits[k0], hits_k0_before)  # FLAKY preserved, NEVER re-run!
+            k1_meas = [r for r in r2.rows if r["deck_id"] == k1 and r["engine_id"] == "zams" and r["stage"] == 2 and r["repeat"] > 0]
+            self.assertEqual(len(k1_meas), 4)
+            self.assertEqual({r["repeat"] for r in k1_meas}, {1, 2, 3, 4})
+            self.assertTrue(all(r["timing_status"] == "OK" and r["instance"]["id"] == "i-vm2" for r in k1_meas))
+
+            disk_rows = [json.loads(fp.read_bytes()) for fp in sorted(r2.out.glob("s*.json"))]
+            disk_state = json.loads((r2.out / "v02_state.json").read_bytes())
+            self.assertEqual(v2r.render_v02_report_from_rows(disk_rows, disk_state), (r2.out / "report.md").read_text())
+            self.assertIn("FLAKY", (r2.out / "report.md").read_text())
+            self.assertIn("PASS (1.00×)", (r2.out / "report.md").read_text())
 
 
 if __name__ == "__main__":

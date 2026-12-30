@@ -81,7 +81,8 @@ def user_data(args, attempt, completed=(), selections=(), cache_url=None):
     restore = ""
     if cache_url:
         restore = f"install -m 600 /dev/null /mnt/osb/cache-url\nprintf '%s' {shlex.quote(cache_url)} > /mnt/osb/cache-url\n"
-        resume.extend(["--cache-url-file", "/work/cache-url"])
+        cache_path = "/mnt/osb/cache-url" if getattr(args, "protocol", "v0.1") == "v0.2" else "/work/cache-url"
+        resume.extend(["--cache-url-file", cache_path])
     tag = getattr(args, "manifest_tag", None)
     if not tag and Path("manifest.json").is_file():
         tag = json.loads(Path("manifest.json").read_bytes()).get("manifest_tag")
@@ -107,17 +108,26 @@ cd /opt/osb
 
 
 def guest_script(args, checkout, flags, restore=""):
-    instance_type = getattr(args, "instance_type", INSTANCE)
-    tmpfs, memory = HOSTS[instance_type]
     protocol = getattr(args, "protocol", "v0.1")
+    default_inst = "c8a.2xlarge" if protocol == "v0.2" else INSTANCE
+    instance_type = getattr(args, "instance_type", None) or default_inst
+    tmpfs, memory = HOSTS[instance_type]
     flags = ["--budget-s", str(watchdog_hours(args)*3600), *flags]
     if protocol == "v0.2":
-        engines = list(getattr(args, "engines", None) or ["ngspice-47", "zams"])
+        if getattr(args, "ngspice_only_preflight", False):
+            engines = ["ngspice-47"]
+        else:
+            engines = list(getattr(args, "engines", None) or ["ngspice-47", "zams"])
         build_cmds = "\n".join(
             f"docker build -t osb-{shlex.quote(e)}:latest simulators/{shlex.quote(e)}"
             for e in engines
         )
         eng_flags = ["--protocol", "v0.2", "--runtime", "docker", "--exec-wrapper", "/usr/local/bin/osb-exec", "--engines", *engines]
+        if getattr(args, "ref_only", False):
+            eng_flags.append("--ref-only")
+        if getattr(args, "ref_state", None):
+            eng_flags.extend(["--ref-state", "/home/ubuntu/ref_state.json.gz"])
+        aws_cli_img = "public.ecr.aws/aws-cli/aws-cli:2.24.22@sha256:5e997ad5c46bf820a2d9cfcf107df438d9e6d4a4b93fbc5730ee05f1a0eee925"
         return f"""\
 swapoff -a
 mkdir -p /mnt/osb /opt/pdk /sys/fs/cgroup/osb
@@ -128,10 +138,14 @@ systemctl mask --now apt-daily.timer apt-daily-upgrade.timer
 systemctl mask --now apt-daily.service apt-daily-upgrade.service unattended-upgrades.service
 apt-get -o DPkg::Lock::Timeout=300 update
 apt-get -o DPkg::Lock::Timeout=300 install -y docker.io git gcc zstd python3
+cid=$(docker create {aws_cli_img})
+docker cp "$cid:/usr/local/aws-cli" /usr/local/aws-cli
+docker rm -f "$cid"
+ln -sf /usr/local/aws-cli/v2/current/bin/aws /usr/local/bin/aws && aws --version
 {checkout}echo '{fetch.sha256("manifest.json")}  manifest.json' | sha256sum -c -
 gcc -O2 -Wall -Wextra -Werror -static osb_exec.c -o /usr/local/bin/osb-exec
 gcc -O3 -march=native calib.c -o /usr/local/bin/calib -lm
-python3 fetch.py --fetch --dest /opt/pdk
+python3 fetch.py --fetch --protocol v0.2 --dest /opt/pdk
 {build_cmds}
 iid=$(cat /var/lib/cloud/data/instance-id)
 python3 bench.py --inputs /opt/pdk --output /mnt/osb --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join([*eng_flags, *flags])}
@@ -167,7 +181,10 @@ def launch_request(args, body):
     pair_tag = validate_pair_tag(getattr(args, "pair_tag", None))
     if pair_tag:
         tags.append({"Key": "Pair", "Value": pair_tag})
-    req = dict(ImageId=args.ami, InstanceType=getattr(args, "instance_type", INSTANCE), MaxCount=1, MinCount=1,
+    protocol = getattr(args, "protocol", "v0.1")
+    default_inst = "c8a.2xlarge" if protocol == "v0.2" else INSTANCE
+    inst_type = getattr(args, "instance_type", None) or default_inst
+    req = dict(ImageId=args.ami, InstanceType=inst_type, MaxCount=1, MinCount=1,
                InstanceInitiatedShutdownBehavior="terminate",
                MetadataOptions={"HttpTokens": "required", "HttpEndpoint": "enabled",
                                 "HttpPutResponseHopLimit": 2},
@@ -267,14 +284,17 @@ def preflight(args):
         raise ValueError("provide --ami, --security-group and --subnet")
     if not args.kill_test:
         manifest = json.loads(Path("manifest.json").read_bytes())
-        if fetch.validate_manifest(manifest) != "FROZEN_READY":
-            raise ValueError("cannot launch an unfrozen benchmark")
+        protocol = getattr(args, "protocol", "v0.1")
+        if fetch.validate_manifest(manifest, protocol=protocol) != "FROZEN_READY":
+            raise ValueError(f"cannot launch an unfrozen {protocol} benchmark")
         req_tag = getattr(args, "manifest_tag", None)
         if req_tag and req_tag != manifest["manifest_tag"]:
             raise ValueError(f"--manifest-tag {req_tag!r} does not match manifest.json {manifest['manifest_tag']!r}")
         if getattr(args, "transport", "s3") == "ssh":
             if not args.ssh_key.is_file():
                 raise ValueError("missing SSH identity file")
+            if getattr(args, "ref_state", None) and not Path(args.ref_state).is_file():
+                raise ValueError("missing --ref-state file")
             if not args.ngspice_only_preflight:
                 verify_public_freeze_tag(args.repo, manifest["manifest_tag"], (*BUILD_FILES, *BUILD_DIRS))
             return
@@ -351,11 +371,15 @@ def resume_cache(args, label, keys):
     prefix = f"runs/{args.run_id}/"
     digest = fetch.sha256("manifest.json")
     available = {}
+    protocol = getattr(args, "protocol", "v0.1")
     for key in keys:
         attempt, _, name = key.removeprefix(prefix).partition("/")
         if not re.fullmatch(r"vm-\d+", attempt):
             continue
-        if (re.fullmatch(rf"refs/{digest}/[0-9a-f]{{64}}-(ref-a|ref-b|diagnostic)\.json\.gz", name)
+        if protocol == "v0.2":
+            if name in ("v02_state.json", "ref_state.json.gz") or re.fullmatch(r"s[012]-[\w.-]+\.json", name):
+                available[name] = key
+        elif (re.fullmatch(rf"refs/{digest}/[0-9a-f]{{64}}-(ref-a|ref-b|diagnostic)\.json\.gz", name)
                 or re.fullmatch(r"1-[\w.-]+\.json", name)):
             available[name] = key
     if not available:
@@ -396,6 +420,9 @@ def ssh_campaign(args, instance, archive, script):
     host = wait_for_ssh(instance, options)
     subprocess.run(["scp", *options, str(archive), host+":/home/ubuntu/osb.tar.gz"],
                    check=True, timeout=120)
+    if getattr(args, "ref_state", None):
+        subprocess.run(["scp", *options, str(args.ref_state), host+":/home/ubuntu/ref_state.json.gz"],
+                       check=True, timeout=120)
     # Keep the VM running for retrieval even when preflight or a scored run fails.
     try:
         subprocess.run(["ssh", *options, host, "sudo -n bash -s"], input=script, text=True,
@@ -536,7 +563,8 @@ def main():
         p.add_argument("--"+name, action="store_true")
     p.add_argument("--run-id", default="smoke-001")
     p.add_argument("--transport", choices=("s3", "ssh"), default="s3")
-    p.add_argument("--instance-type", choices=HOSTS, default=INSTANCE)
+    p.add_argument("--instance-type", choices=HOSTS, default=None,
+                   help="EC2 instance type (default c8a.2xlarge for v0.2, m8a.2xlarge for v0.1)")
     p.add_argument("--project-tag", default=PROJECT)
     p.add_argument("--key-name")
     p.add_argument("--ssh-key", type=lambda key: Path(key).expanduser())
@@ -560,9 +588,15 @@ def main():
                    help="benchmark protocol epoch (v0.2 runs zero-trust per-engine containers on host)")
     p.add_argument("--engines", nargs="*", default=["ngspice-47", "zams"],
                    help="engine adapters to build and run on EC2 host when --protocol v0.2")
+    p.add_argument("--ref-only", action="store_true",
+                   help="Shared Reference VM mode for --protocol v0.2 (exports ref_state.json.gz)")
+    p.add_argument("--ref-state", type=Path, default=None,
+                   help="local ref_state.json(.gz) to copy to SSH Pair VM for --protocol v0.2")
     p.add_argument("--vm-cap-usd", type=float, default=v02_protocol.DEFAULT_VM_CAP_USD)
     p.add_argument("--campaign-cap-usd", type=float, default=CAMPAIGN_HARD_CAP)
     args = p.parse_args()
+    if args.instance_type is None:
+        args.instance_type = "c8a.2xlarge" if args.protocol == "v0.2" else INSTANCE
     try:
         if args.preflight_refs and not args.ngspice_only_preflight:
             p.error("--preflight-refs requires --ngspice-only-preflight")

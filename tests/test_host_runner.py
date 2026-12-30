@@ -312,6 +312,31 @@ class HostRunnerTests(unittest.TestCase):
         self.assertIn("|d3|8T|ohmic|PASS|PASS|NOISY|", md)
         self.assertIn("|d4|8T|sansho|PASS|PASS|INVALID|", md)
 
+    def test_pdk_submount_isolation_and_immutable_image_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            pdk_parent = p / "inputs"
+            (pdk_parent / "sky130A").mkdir(parents=True)
+            (pdk_parent / "unseen-secret.sp").write_text("* secret holdout\n")
+            deck = p / "d.sp"
+            deck.write_text("* d\n")
+            spec = hr.AdapterSpec(
+                engine_id="zams", adapter_version="v0.2", license_engine="Apache-2.0",
+                model_backend="osdi", supports_threads=(8,), supports_pdks=("sky130A",),
+                directory=p, image_ref="osb-zams:mutable",
+                image_digest="sha256:" + "a" * 64,
+            )
+            cmd = hr.build_container_cmd(
+                "docker", spec, deck_path=deck, out_dir=p / "out", home_dir=p / "home",
+                threads=8, pdk_dir=pdk_parent,
+            )
+            # Only sky130A subdir is mounted, NEVER parent inputs/ containing unseen-secret.sp!
+            self.assertIn(f"{(pdk_parent / 'sky130A').resolve()}:/pdk/sky130A:ro", cmd)
+            self.assertNotIn(f"{pdk_parent.resolve()}:/pdk:ro", cmd)
+            # Immutable digest executed instead of mutable tag!
+            self.assertIn("sha256:" + "a" * 64, cmd)
+            self.assertNotIn("osb-zams:mutable", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

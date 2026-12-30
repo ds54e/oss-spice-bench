@@ -29,6 +29,14 @@ OSDI_PATHS = {
     "osdi.h": "tests/osdi_mock/osdi_0_4.h",
 }
 PDK_TAG = "sky130-fa87f8f4bbcc7255b6f0c0fb506960f531ae2392"
+V01_PUBLISHED_DECK_IDS = frozenset({
+    "jku-cdac-12b-pex", "jku-adc-bridge", "embelon-opamp-pex",
+    "openram-1k-sram", "tt09-tdc-rc-pex", "caravel-ring-osc",
+})
+
+
+def detect_protocol(m):
+    return "v0.2" if isinstance(m, dict) and m.get("schema_version") == "oss-spice-bench.manifest/2" else "v0.1"
 
 
 def require(value, why):
@@ -140,10 +148,15 @@ def cohort_repositories(decks):
 
 
 def validate_manifest(m, *, protocol="v0.1"):
+    if protocol == "auto":
+        protocol = detect_protocol(m)
     if protocol == "v0.2":
+        import verify_v02
         require(m.get("schema_version") == "oss-spice-bench.manifest/2"
                 and bool(re.fullmatch(r"manifest-freeze-v(?:0\.[2-9]|[1-9]\d*\.\d+)(?:\.\d+)?", str(m.get("manifest_tag", ""))))
                 and type(m.get("frozen")) is bool, "v0.2 schema or tag")
+        require(m.get("accuracy_gates") == verify_v02.ACCURACY_GATES_V02 and m.get("step0_parity") == STEP0_PARITY,
+                "v0.2 frozen numerical gates changed")
     else:
         require(m["schema_version"] == "oss-spice-bench.manifest/1"
                 and m["manifest_tag"] == "manifest-freeze-v0.1"
@@ -156,7 +169,8 @@ def validate_manifest(m, *, protocol="v0.1"):
     if protocol == "v0.1":
         require(m["passives"] == PASSIVES, "passive parity coverage or dimensions changed")
     else:
-        require(isinstance(m.get("passives"), dict) and bool(m["passives"]), "v0.2 passives required")
+        require(isinstance(m.get("passives"), dict) and set(PASSIVES) <= set(m["passives"]),
+                "v0.2 passives must cover all SKY130 parity families")
     require(pdk["commit"] == PDK_TAG and pdk["archive_root"] == "sky130A" and
             isinstance(pdk["archives"], list) and
             sorted(x["name"] for x in pdk["archives"]) == ["common.tar.zst", "sky130_fd_pr.tar.zst"],
@@ -187,6 +201,8 @@ def validate_manifest(m, *, protocol="v0.1"):
     a, b = (m["cohorts"][key] for key in GROUPS)
     if protocol == "v0.2":
         require(isinstance(a, list) and isinstance(b, list) and len(a) >= 2 and len(b) >= 3, "v0.2 cohort sizes")
+        require(not any(d["id"] in V01_PUBLISHED_DECK_IDS for d in b),
+                "v0.2 UNSEEN cannot reuse v0.1 published decks")
     else:
         require(isinstance(a, list) and isinstance(b, list) and len(b) >= len(a) >= 3, "cohort balance")
     require(isinstance(m["rejected_candidates"], list) and
@@ -220,6 +236,12 @@ def validate_manifest(m, *, protocol="v0.1"):
             pending.append(d["id"]+" recipe")
         else:
             validate_recipe(d)
+            if protocol == "v0.2" and d["recipe"]["analysis"] == "sim":
+                svs = list(d.get("supply_sources") or ()) + list(d["recipe"].get("supply_vectors") or ())
+                require(bool(svs) and all(
+                    isinstance(v, str) and re.fullmatch(r"i\([a-z0-9_.:#-]+\)|[a-z0-9_.:#-]+#branch", v)
+                    for v in svs
+                ), f"{d['id']}: v0.2 transient deck requires valid supply_sources/supply_vectors")
     if m["frozen"]:
         require(not pending, "incomplete freeze: "+", ".join(pending))
         dockerfile = Path(__file__).with_name("Dockerfile").read_text()
@@ -335,8 +357,8 @@ def extract_pdk(archives, prefix, root):
     require((root/TT_LIBRARY).is_file(), "missing TT library")
 
 
-def fetch(m, dest):
-    require(validate_manifest(m) == "FROZEN_READY", "frozen manifest required")
+def fetch(m, dest, *, protocol="auto"):
+    require(validate_manifest(m, protocol=protocol) == "FROZEN_READY", "frozen manifest required")
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     for name, asset in assets(m):
@@ -366,12 +388,13 @@ def main():
     mode.add_argument("--fetch", action="store_true")
     p.add_argument("--manifest", type=Path, default=Path("manifest.json"))
     p.add_argument("--dest", type=Path, default=Path("work/inputs"))
+    p.add_argument("--protocol", choices=("auto", "v0.1", "v0.2"), default="auto")
     args = p.parse_args()
     try:
         m = json.loads(args.manifest.read_bytes())
-        print(validate_manifest(m))
+        print(validate_manifest(m, protocol=args.protocol))
         if args.fetch:
-            fetch(m, args.dest)
+            fetch(m, args.dest, protocol=args.protocol)
     except (ValueError, TypeError, KeyError, OSError, AttributeError, tarfile.TarError) as exc:
         p.error(str(exc))
 
