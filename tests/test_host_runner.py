@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class HostRunnerTests(unittest.TestCase):
-    def test_load_v012_adapters_and_reject_disallowed_license(self):
+    def test_load_all_v02_adapters_and_reject_disallowed_license(self):
         sims = ROOT / "simulators"
-        for name in ("_canary", "ngspice-47", "zams"):
+        for name in ("_canary", "ngspice-47", "zams", "xyce", "sansho", "ohmic", "sumac"):
             spec = hr.load_adapter(sims / name)
             self.assertEqual(spec.engine_id, name)
             self.assertTrue((sims / name / "Dockerfile").is_file())
@@ -59,10 +59,40 @@ class HostRunnerTests(unittest.TestCase):
             hr.build_container_cmd("podman", spec, deck_path="a", out_dir=".", home_dir=".", threads=16)
 
     def test_adapters_use_execvp_and_accept_setting(self):
-        for name in ("ngspice-47", "zams"):
+        for name in ("ngspice-47", "zams", "xyce", "sansho", "ohmic", "sumac"):
             txt = (ROOT / "simulators" / name / "run").read_text()
             self.assertIn("os.execvp(", txt, f"{name}/run must use os.execvp()")
             self.assertIn("--setting", txt, f"{name}/run must accept --setting")
+
+    def test_exec_wrapper_cmd_and_xyce_double_scaling_guard(self):
+        import importlib.util
+        import importlib.machinery
+        loader = importlib.machinery.SourceFileLoader("xyce_run", str(ROOT / "simulators" / "xyce" / "run"))
+        spec_mod = importlib.util.spec_from_loader("xyce_run", loader)
+        xyce_run = importlib.util.module_from_spec(spec_mod)
+        loader.exec_module(xyce_run)
+        self.assertEqual(xyce_run.parse_xyce_setting("reltol-1e-4-np8"), ("1e-4", None, 8))
+        adapted = xyce_run.adapt_deck_for_xyce("t\n.temp 27\n.save v(out)\n.end\n", reltol="1e-4", scale_m="1e-6")
+        self.assertIn(".options parser scale=1e-6", adapted)
+        self.assertIn(".options timeint reltol=1e-4", adapted)
+        self.assertIn(".print tran format=raw v(out)", adapted)
+        with self.assertRaises(SystemExit):
+            xyce_run.adapt_deck_for_xyce("t\n.option scale=1u\n.end\n", scale_m="1e-6")
+
+        spec = hr.load_adapter(ROOT / "simulators" / "zams")
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            deck = p / "d.sp"
+            deck.write_text("* d\n")
+            wrapper = p / "osb-exec"
+            wrapper.write_bytes(b"ELF")
+            cmd = hr.build_container_cmd(
+                "podman", spec, deck_path=deck, out_dir=p, home_dir=p, threads=8,
+                exec_wrapper_path=wrapper,
+            )
+            self.assertIn("--entrypoint", cmd)
+            self.assertIn("/usr/local/bin/osb-exec", cmd)
+            self.assertIn("/work/out/.osb_exec.json", cmd)
 
     def test_open_raw_safely_blocks_symlink_and_oversize(self):
         with tempfile.TemporaryDirectory() as tmp:

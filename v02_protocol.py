@@ -1,0 +1,279 @@
+"""v0.2 Core Protocol, Selection, Noise, Early-Stop & Atomic Campaign Budget Ledger.
+
+Implements all 4-party locked A-R1..A-R5 protocol rules cleanly:
+- Single 8-vCPU c8a.2xlarge admission (10-600s Timed Core, 600-1800s Gate-only)
+- Per-run timeouts (T_core = min(3600, max(600, ceil(8*A_8T))), T_gate = min(5400, ceil(4*A_8T)))
+  and separate Timed Core (5*(A+T)) vs Gate-only (A+T_gate) block guards
+- Deterministic K=4 selection: Max PASS (P_max >= 2) -> descending A_8T hardness bitvector
+  -> identical-set fastest Stage-1 geomean (2.0% lower-slot deadband)
+- Symmetric early-stop confirmations (WRONG=0, TIMEOUT=steal>1%, CRASH/OOM=wall<=60s)
+- Separate accuracy status vs track-level timing_status (OK | NOISY | INVALID);
+  calib_version: 2 metrics are diagnostic WARN ONLY
+- Atomic cross-run_id campaign cumulative budget ledger ($10/VM default, $40 campaign cap)
+"""
+# SPDX-License-Identifier: Apache-2.0
+import fcntl
+import json
+import math
+from pathlib import Path
+import statistics
+
+VM_RESERVATION_RATE_CENTS = 46
+VM_RESERVATION_BASE_CENTS = 124
+DEFAULT_VM_CAP_USD = 10.0
+HARD_VM_CAP_USD = 25.0
+DEFAULT_CAMPAIGN_CAP_USD = 40.0
+
+
+def admission_v02(anchor_wall_8t):
+    if not math.isfinite(anchor_wall_8t) or anchor_wall_8t <= 0:
+        raise ValueError("invalid 8T anchor wall time")
+    if anchor_wall_8t < 10.0:
+        return "SMOKE"
+    if anchor_wall_8t <= 600.0:
+        return "TIMED_CORE"
+    if anchor_wall_8t <= 1800.0:
+        return "GATE_ONLY"
+    return "INELIGIBLE"
+
+
+def timeouts_v02(anchor_wall_8t, *, gate_only=False, upload_margin_s=120):
+    if not math.isfinite(anchor_wall_8t) or anchor_wall_8t <= 0:
+        raise ValueError("invalid anchor wall time")
+    if gate_only:
+        t_gate = min(5400, math.ceil(4.0 * anchor_wall_8t))
+        guard = math.ceil(anchor_wall_8t) + t_gate + upload_margin_s
+        return {"timeout_s": t_gate, "block_guard_s": guard}
+    t_core = min(3600, max(600, math.ceil(8.0 * anchor_wall_8t)))
+    guard = 5 * (math.ceil(anchor_wall_8t) + t_core) + upload_margin_s
+    return {"timeout_s": t_core, "block_guard_s": guard}
+
+
+def should_confirm_failure(status, wall_s, steal_pct=0.0):
+    """Symmetric early-stop confirmation rule (A-R2 / Round 8)."""
+    if status == "WRONG":
+        return False
+    if status == "TIMEOUT":
+        return bool(steal_pct is not None and steal_pct > 1.0)
+    if status in ("CRASH", "RESOURCE_LIMIT"):
+        return bool(wall_s is not None and math.isfinite(wall_s) and wall_s <= 60.0)
+    return False
+
+
+def select_global_config_v02(stage1_rows, known_deck_ids, anchor_walls_8t, slot_order, *, deadband_rel=0.02):
+    """Select 1 winning global setting among <= 4 pre-registered slots on Timed KNOWN 8-vCPU.
+
+    1. Keep settings with max PASS count P_max. If P_max < 2 -> status COVERAGE_ONLY.
+    2. Case B (different PASS sets): order known_deck_ids by descending anchor_walls_8t (tie: deck_id asc);
+       keep lexicographically largest PASS bit-vector (hardest-deck priority).
+    3. Case A (identical PASS sets): lowest Stage-1 external wall geomean over that common PASS set;
+       if within deadband_rel (2.0%) of fastest, lowest slot index wins.
+    """
+    if len(slot_order) > 4:
+        raise ValueError("K=4 cap exceeded")
+    slot_rank = {s: idx for idx, s in enumerate(slot_order)}
+    ordered_decks = sorted(known_deck_ids, key=lambda d: (-float(anchor_walls_8t[d]), d))
+
+    pass_walls = {s: {} for s in slot_order}
+    for r in stage1_rows:
+        d = r["deck_id"]
+        s = r["setting"]
+        if d not in anchor_walls_8t or s not in slot_rank:
+            continue
+        if r.get("status") == "PASS":
+            w = float(r["wall_s"])
+            if not (math.isfinite(w) and w > 0):
+                raise ValueError(f"invalid wall_s for {s} on {d}")
+            pass_walls[s][d] = w
+
+    p_max = max((len(v) for v in pass_walls.values()), default=0)
+    if p_max < 2:
+        return {"qualified": False, "status": "COVERAGE_ONLY", "setting": None, "p_max": p_max}
+
+    tied = [s for s in slot_order if len(pass_walls[s]) == p_max]
+    bitvecs = {s: tuple(1 if d in pass_walls[s] else 0 for d in ordered_decks) for s in tied}
+    best_bv = max(bitvecs.values())
+    same_set = [s for s in tied if bitvecs[s] == best_bv]
+
+    geomeans = {s: statistics.geometric_mean(pass_walls[s].values()) for s in same_set}
+    fastest = min(geomeans.values())
+    within_deadband = [s for s in same_set if geomeans[s] <= fastest * (1.0 + deadband_rel)]
+    winner = min(within_deadband, key=lambda s: (slot_rank[s], s))
+    return {
+        "qualified": True,
+        "status": "QUALIFIED",
+        "setting": winner,
+        "slot_index": slot_rank[winner],
+        "p_max": p_max,
+        "pass_decks": sorted(pass_walls[winner]),
+        "stage1_geomean_s": geomeans[winner],
+    }
+
+
+def evaluate_block_timing_v02(anchor_walls, cont_walls, *, steal_pcts=(), calib_probes=(),
+                              baseline_calib=None, boot_ids=(), instance_ids=()):
+    """Evaluate HARD NOISY vs diagnostic calib WARN once at block close (uniform n=4)."""
+    if len(set(boot_ids)) > 1 or len(set(instance_ids)) > 1:
+        return {"timing_status": "INVALID", "hard_flags": ["HOST_OR_BOOT_MISMATCH"], "diagnostic_warns": []}
+    if len(anchor_walls) != 4 or len(cont_walls) != 4:
+        return {"timing_status": "INVALID", "hard_flags": ["INCOMPLETE_BLOCK"], "diagnostic_warns": []}
+    if any(not (math.isfinite(w) and w > 0) for w in (*anchor_walls, *cont_walls)):
+        return {"timing_status": "INVALID", "hard_flags": ["NONFINITE_WALL"], "diagnostic_warns": []}
+
+    hard_flags = []
+    if any(s is not None and s > 1.0 for s in steal_pcts):
+        hard_flags.append("STEAL")
+
+    def _range_ratio(vals):
+        med = statistics.median(vals)
+        return (max(vals) - min(vals)) / med
+
+    if _range_ratio(anchor_walls) > 0.08:
+        hard_flags.append("ANCHOR_RANGE_GT_8PCT")
+    if _range_ratio(cont_walls) > 0.08:
+        hard_flags.append("CONTESTANT_RANGE_GT_8PCT")
+    ratios = [a / b for a, b in zip(anchor_walls, cont_walls)]
+    if _range_ratio(ratios) > 0.08:
+        hard_flags.append("PAIR_RATIO_RANGE_GT_8PCT")
+
+    diag_warns = []
+    if baseline_calib and calib_probes:
+        for metric, base in baseline_calib.items():
+            if not (math.isfinite(base) and base > 0):
+                return {"timing_status": "INVALID", "hard_flags": ["INVALID_CALIB"], "diagnostic_warns": []}
+            for p in calib_probes:
+                val = p.get(metric)
+                if val is None or not (math.isfinite(val) and val > 0):
+                    return {"timing_status": "INVALID", "hard_flags": ["INVALID_CALIB"], "diagnostic_warns": []}
+                if abs(val - base) > 0.10 * base:
+                    diag_warns.append(f"CALIB_DRIFT:{metric}")
+                    break
+
+    return {
+        "timing_status": "NOISY" if hard_flags else "OK",
+        "hard_flags": sorted(set(hard_flags)),
+        "diagnostic_warns": sorted(set(diag_warns)),
+        "anchor_median_s": statistics.median(anchor_walls),
+        "contestant_median_s": statistics.median(cont_walls),
+        "ratio_median": statistics.median(ratios),
+    }
+
+
+def host_spread_warn(anchor_medians_by_vm, *, threshold=0.08):
+    """Cross-VM anchor spread diagnostic across E-1 pair VMs."""
+    vals = [float(v) for v in anchor_medians_by_vm.values() if v is not None and math.isfinite(v) and v > 0]
+    if len(vals) < 2:
+        return {"status": "INSUFFICIENT", "spread": None, "warn": False}
+    spread = (max(vals) - min(vals)) / min(vals)
+    return {"status": "WARN" if spread > threshold else "OK", "spread": spread, "warn": spread > threshold}
+
+
+def geomean_threshold_met(n_paired, n_cohort_timed):
+    required = max(3, math.ceil(2 * n_cohort_timed / 3))
+    return n_paired >= required, required
+
+
+def reservation_cents(hours):
+    if not (isinstance(hours, int) and 1 <= hours <= 24):
+        raise ValueError("hours must be an integer in 1..24")
+    return VM_RESERVATION_RATE_CENTS * hours + VM_RESERVATION_BASE_CENTS
+
+
+def reserve_campaign_vm(ledger_path, *, campaign_id, vm_run_id, hours,
+                        vm_cap_usd=DEFAULT_VM_CAP_USD, campaign_cap_usd=DEFAULT_CAMPAIGN_CAP_USD):
+    """Atomically reserve VM budget in a cross-run_id campaign ledger using flock."""
+    if not (0 < vm_cap_usd <= HARD_VM_CAP_USD):
+        raise ValueError(f"vm_cap_usd must be in (0, {HARD_VM_CAP_USD}]")
+    if not (0 < campaign_cap_usd <= 100.0):
+        raise ValueError("invalid campaign_cap_usd")
+    cents = reservation_cents(hours)
+    if cents > round(vm_cap_usd * 100):
+        raise ValueError(f"VM reservation ${cents/100:.2f} exceeds per-VM cap ${vm_cap_usd:.2f}")
+
+    path = Path(ledger_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    with lock_path.open("a+") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            data = json.loads(path.read_text()) if path.exists() else {"campaign_id": campaign_id, "entries": []}
+            if data.get("campaign_id") != campaign_id:
+                raise ValueError("campaign_id mismatch in ledger")
+            total_cents = sum(e["reserved_cents"] for e in data["entries"])
+            if total_cents + cents > round(campaign_cap_usd * 100):
+                raise ValueError(
+                    f"campaign cumulative reservation ${(total_cents + cents)/100:.2f} exceeds cap ${campaign_cap_usd:.2f}"
+                )
+            data["entries"].append({"vm_run_id": vm_run_id, "hours": hours, "reserved_cents": cents})
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(json.dumps(data, indent=2) + "\n")
+            tmp.replace(path)
+            return {"reserved_cents": cents, "campaign_total_cents": total_cents + cents}
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+def render_v02_scoreboard_markdown(summary_rows, deck_matrix, *, campaign_id="v0.2",
+                                   reference_note="ngspice-47 (KLU, TMAX/2, ref-a/ref-b <= 20% gate)"):
+    """Render the locked v0.2 Page-1 transparency scoreboard (Best on 8-vCPU c8a.2xlarge).
+
+    Enforces:
+    - Line-1 shared Zams/OSB ownership disclosure
+    - Coverage-first sorting: UNSEEN pass count -> KNOWN pass count -> alphabetical (NEVER speed)
+    - Strict separation of UNSEEN (post-freeze beacon holdout) and KNOWN (selection set)
+    - Geomean printed ONLY when N_paired >= max(3, ceil(2/3 * N_timed)), else INSUFFICIENT
+    - Direct ngspice-47 / contestant ratios ONLY (zero transitive contestant comparisons)
+    - Full per-deck failure-reason matrix with zero blank cells
+    """
+    lines = [
+        f"# oss-spice-bench {campaign_id} — Best on 8-vCPU `c8a.2xlarge`",
+        "",
+        "> The same author maintains Zams and oss-spice-bench. All engines compete under identical published rules.",
+        f"> Reference: {reference_note}. Direct same-VM `ngspice-47 / contestant` ratios ONLY (zero transitive rankings).",
+        "",
+        "## Page 1 — Leaderboard (Sorted by UNSEEN Coverage -> KNOWN Coverage -> Alphabetical)",
+        "",
+        "| Engine | Adopted Slot & CLI | Approx & max_dt/TMAX | Parallelism & Util | Peak RSS | Default Gate | UNSEEN Holdout (Cov / Geomean) | KNOWN Selection Set (Cov / Geomean) | Accuracy (% of Gate, Med / Worst) |",
+        "| :--- | :--- | :--- | :--- | :---: | :---: | :--- | :--- | :--- |",
+    ]
+
+    ordered = sorted(
+        summary_rows,
+        key=lambda r: (-int(r["unseen_pass"]), -int(r["known_pass"]), r["engine_id"]),
+    )
+    for r in ordered:
+        u_ok, u_req = geomean_threshold_met(r["unseen_paired"], r["unseen_timed"])
+        k_ok, k_req = geomean_threshold_met(r["known_paired"], r["known_timed"])
+        u_geo = f"{r['unseen_geomean']:.3f}×" if (u_ok and r.get("unseen_geomean")) else f"INSUFFICIENT (<{u_req})"
+        k_geo = f"{r['known_geomean']:.3f}×" if (k_ok and r.get("known_geomean")) else f"INSUFFICIENT (<{k_req})"
+        eff = r.get("effective_cores")
+        eff_str = f"{eff:.2f}c" + (" `LOW_UTIL`" if eff <= 1.10 else "") if eff is not None else "N/A"
+        rss = f"{r['peak_rss_mib']:.0f} MiB" if r.get("peak_rss_mib") is not None else "N/A"
+        max_dt_ratio = f"{r['max_dt_ratio']:.2f}×" if r.get("max_dt_ratio") is not None else "N/A"
+        approx = f"{r.get('approx_badges') or 'none'} ({max_dt_ratio})"
+        acc = r.get("accuracy_pct_summary") or "N/A"
+        lines.append(
+            f"| `{r['engine_id']}` ({r.get('version', 'pinned')}) "
+            f"| `{r['adopted_slot']}` (`{r['cli']}`) "
+            f"| {approx} "
+            f"| {r['parallelism']} / {eff_str} "
+            f"| {rss} "
+            f"| `{r['default_pass']}/{r['default_total']}` PASS "
+            f"| `{r['unseen_pass']}/{r['unseen_total']}` (`{r['unseen_paired']}/{r['unseen_timed']}` paired, {u_geo}) "
+            f"| `{r['known_pass']}/{r['known_total']}` (`{r['known_paired']}/{r['known_timed']}` paired, {k_geo}) "
+            f"| {acc} |"
+        )
+
+    engines = [r["engine_id"] for r in ordered]
+    lines += [
+        "",
+        "## Per-Deck Status & Failure-Reason Matrix (Identical Denominator, Zero Blank Cells)",
+        "",
+        "| Deck | Cohort | " + " | ".join(f"`{e}`" for e in engines) + " |",
+        "| :--- | :---: | " + " | ".join([":---:"] * len(engines)) + " |",
+    ]
+    for deck in deck_matrix:
+        cells = [str(deck["statuses"].get(e) or "N/A") for e in engines]
+        lines.append(f"| `{deck['deck_id']}` | `{deck['cohort']}` | " + " | ".join(cells) + " |")
+
+    return "\n".join(lines) + "\n"

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+[[models]]
+name = "ucb-bsim4-4.5.0-4.6.5"
+spdx = "LicenseRef-UCB-BSIM4"
+source = "analogjedi/sumac-sim crates/sumac-bsim4/LICENSE-BSIM4 (B4TERMS_OF_USE)"
+may_run = true
+may_redistribute = true
+may_publish = true
+notes = "Purpose-unrestricted; commercial use allowed; no-charge-for-UCB-code + attribution."

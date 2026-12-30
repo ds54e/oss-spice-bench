@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "ohmic"
+adapter_version = "v0.3.0-ohmic"
+repo = "https://github.com/CyberdyneCorp/ohmic"
+license_engine = "MIT OR Apache-2.0"
+model_backend = "native_va_hdl"
+supports_threads = [1, 4, 8]
+supports_pdks = ["sky130A", "ihp-sg13g2"]
+notes = "Uses native Rust Verilog-A compiler (.hdl); refuses .osdi. Must disclose .va SHA-256s and separate VA compile time."

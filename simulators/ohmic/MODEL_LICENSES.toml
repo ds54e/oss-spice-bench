@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+[[models]]
+name = "bsim4-4.8.3"
+spdx = "ECL-2.0"
+source = "CyberdyneCorp/ohmic crates/ohmic-bsim/NOTICE.md"
+may_run = true
+may_redistribute = true
+may_publish = true
+
+[[models]]
+name = "bsim4-4.7.0-4.6.5"
+spdx = "LicenseRef-UCB-BSIM4"
+source = "CyberdyneCorp/ohmic crates/ohmic-bsim/NOTICE.md (B4TERMS_OF_USE)"
+may_run = true
+may_redistribute = true
+may_publish = true
+
+[[models]]
+name = "ihp-psp103-va"
+spdx = "LicenseRef-Si2-CMC-PSP103"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/psp103"
+may_run = true
+may_redistribute = true
+may_publish = true
+notes = "Compiled via native .hdl; free-of-charge redistribution + retain notice."

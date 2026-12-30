@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "sumac"
+adapter_version = "v0.3.0-sumac-tier2"
+repo = "https://github.com/analogjedi/sumac-sim"
+pinned_commit = "b5d3f807a043"
+license_engine = "MPL-2.0"
+model_backend = "builtin_rust_bsim4"
+supports_threads = [1, 4, 8]
+supports_pdks = ["sky130A"]
+notes = "SKY130-only Tier-2 contestant (no Verilog-A / no PSP103)."

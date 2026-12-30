@@ -229,7 +229,7 @@ class SSH(unittest.TestCase):
                 a.preflight(args)
             status, current, local, public = [c.args[0] for c in git.call_args_list]
             self.assertEqual(status[:3], ["git", "status", "--porcelain"])
-            self.assertEqual(status[status.index("--")+1:], list(a.BUILD_FILES))
+            self.assertEqual(status[status.index("--")+1:], list((*a.BUILD_FILES, *a.BUILD_DIRS)))
             self.assertEqual(current[-1], "HEAD")
             self.assertEqual(local[-1], ref+"^{commit}")
             self.assertEqual(public, ["git", "ls-remote", "--tags", args.repo, ref, ref+"^{}"])
@@ -336,7 +336,11 @@ class SSH(unittest.TestCase):
                     events.append("upload")
                     self.assertEqual(cmd[0], "scp")
                     with tarfile.open(cmd[-2]) as tar:
-                        self.assertEqual(set(tar.getnames()), set(a.BUILD_FILES))
+                        expected_files = set(a.BUILD_FILES) | {
+                            str(p) for d in a.BUILD_DIRS if Path(d).is_dir()
+                            for p in Path(d).rglob("*") if p.is_file()
+                        }
+                        self.assertEqual(set(tar.getnames()), expected_files)
                         self.assertNotIn(self.key.name, tar.getnames())
                         self.assertEqual(tar.extractfile("bench.py").read(), Path("bench.py").read_bytes())
                 if events[-1] == failure:

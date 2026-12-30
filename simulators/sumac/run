@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""v0.2 Tier-2 Sumac container adapter (K=4 official settings, os.execvp signal preservation)."""
+# SPDX-License-Identifier: Apache-2.0
+import argparse
+import os
+from pathlib import Path
+import re
+
+
+def inject_spice_options(text, setting):
+    s = (setting or "default").strip().lower()
+    opts = []
+    m_rel = re.search(r"([0-9]+(?:\.[0-9]+)?e-[0-9]+)", s)
+    if m_rel:
+        opts.append(f"reltol={m_rel.group(1)}")
+    if "gear" in s:
+        opts.append("method=gear")
+    elif "trap" in s:
+        opts.append("method=trap")
+    if not opts:
+        return text
+    lines = text.splitlines()
+    card = ".options " + " ".join(opts)
+    for idx in range(len(lines) - 1, -1, -1):
+        if lines[idx].strip().lower() == ".end":
+            lines.insert(idx, card)
+            return "\n".join(lines) + "\n"
+    return text + "\n" + card + "\n"
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--deck", type=Path, required=True)
+    p.add_argument("--raw", type=Path, required=True)
+    p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--setting", default="default")
+    args = p.parse_args()
+
+    deck_path = args.deck
+    if (args.setting or "default").strip().lower() != "default":
+        home = Path(os.environ.get("HOME", "/work/home"))
+        adapted = home / "sumac_deck.sp"
+        adapted.write_text(inject_spice_options(args.deck.read_text(), args.setting))
+        deck_path = adapted
+
+    os.execvp(
+        "sumac",
+        ["sumac", "run", str(deck_path), "--raw", str(args.raw), "--threads", str(args.threads), "--quiet"],
+    )
+
+
+if __name__ == "__main__":
+    main()

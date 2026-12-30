@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+[[models]]
+name = "xyce-7.10.0-opensource-devices"
+spdx = "GPL-3.0-only"
+source = "https://github.com/Xyce/Xyce/releases/tag/Release-7.10.0"
+may_run = true
+may_redistribute = true
+may_publish = true
+notes = "Built with -DXyce_RAD_MODELS=OFF -DXyce_NONFREE_MODELS=OFF; zero proprietary TPLs."

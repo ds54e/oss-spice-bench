@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Layer-2 compact model provenance audit for Sansho
+[[models]]
+name = "bsim4-4.8.2-cleanroom-rust"
+spdx = "MIT OR Apache-2.0"
+source = "https://github.com/hayatree/sansho"
+may_run = true
+may_redistribute = true
+may_publish = true
+notes = "Clean-room Rust implementation from BSIM4 technical manual; zero UCB C code or OSDI."

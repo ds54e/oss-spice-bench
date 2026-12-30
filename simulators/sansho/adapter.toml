@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "sansho"
+adapter_version = "v0.2.0-sansho"
+repo = "https://github.com/hayatree/sansho"
+pinned_commit = "6a93cecef9ce58c2f6b47f8260b5bef57763fd32"
+license_engine = "MIT OR Apache-2.0"
+model_backend = "builtin_rust_bsim4"
+supports_threads = [1, 4, 8]
+supports_pdks = ["sky130A"]

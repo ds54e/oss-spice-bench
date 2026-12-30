@@ -61,56 +61,23 @@ for each layer separately.
 Frozen six-deck SKY130 manifest and canonical AWS `c8a.2xlarge` campaign
 (`ngspice-47` vs `Zams v0.61.0`), published verbatim under `results-v0.1`.
 
-### v0.1.1 — Refresh results on the existing harness
+### v0.1.1 — Refresh harness primitives (Landed: `c5d2199`, standalone AWS run skipped per S2)
 
-- Keep all six decks. Validate `MINOR_REFRESH` (≤60 minutes) on newer Zams
-  releases (e.g., `v0.63.0` / `v0.66.0`). Run live paired AB/BA measurements of
-  `Zams vPrev` and `vNew` on the same VM; official speedups never combine
-  cached timings across different VMs.
-- Cache Stage 0 reference waveforms as `.raw.zst` keyed by the SHA hashes of
-  the deck, PDK, `ngspice` and `ref_opts` (auto-promoting to `FULL` on miss).
-- Record `boot_id` and `pair_id` in `bench.result/2` JSONs, enforce them on
-  `--resume`, fail closed on null/missing `instance.id`/`boot_id`/`pair_id`,
-  and wire `assert_swap_zero()` in `Runner.run()`.
-- Show 0-ULP determinism (`1T == 4T == 8T`) as an informational Page 2 badge
-  (never gating Page 1). Add forward-compatible schema fields `engine_id`,
-  `image_digest` and `adapter_version`.
+- Landed Stage-0 `.raw.zst` reference caching, `bench.result/2` (`boot_id`, `pair_id`, `engine_id`, `image_digest`, `adapter_version`), `assert_swap_zero()`, `MINOR_REFRESH`, and informational 0-ULP determinism checks. Standalone `v0.1.1` AWS run was skipped after local `Zams v0.66.0` verification on the 6 published `KNOWN` decks showed 4/6 failures and 2/6 `>180s` timeouts; `results-v0.1` remains permanently frozen untouched.
 
-### v0.1.2 — Separate containers and adapters
+### v0.1.2 — Separate containers and adapters (Tagged: `v0.1.2`)
 
-Add zero engines. Give each simulator a
-`simulators/<id>/{Dockerfile, adapter.toml, run, MODEL_LICENSES.toml}` layout.
-The host controls timing, cgroup lifecycle, `/proc/stat` steal deltas, safe
-`O_NOFOLLOW` raw I/O, startup-overhead bounding and timeout enforcement entirely
-outside the container trust boundary. Container adapters use `os.execvp()` so
-POSIX signal exits (`137`/`139`) are preserved; deferred container removal
-inspects real `OOMKilled` / cgroup `memory.events` and `memory.peak` before
-cleanup. Reproduce `v0.1.1` within the A/A noise floor.
+Pure container-boundary refactor adding zero new engines (`host_runner.py` + `simulators/{_canary,ngspice-47,zams}/{Dockerfile, adapter.toml, run, MODEL_LICENSES.toml}`). Host controls timing, cgroup lifecycle, `/proc/stat` steal deltas, safe `O_NOFOLLOW` raw I/O, startup-overhead bounding (`osb_exec.c` host-owned static exec timer when container launch overhead `> 100 ms`), and timeout enforcement outside the container trust boundary. Container adapters use `os.execvp()` so POSIX signal exits (`137`/`139`) are preserved; deferred container removal inspects real `OOMKilled` / cgroup `memory.events` / `memory.peak` / `cpu.stat` before cleanup.
 
-Pair each engine with the frozen `ngspice-47` anchor in AB/BA order (`O(E)` for
-`E` engines, keyed by `pair_id`). Publish only direct engine-versus-ngspice
-ratios; never infer contestant-versus-contestant rankings transitively across
-separate anchor blocks.
+### v0.2 — No-handcuffs multi-engine SKY130 scoreboard (`Best on 8-vCPU c8a.2xlarge`)
 
-### v0.2 — Compare multiple engines on SKY130 only
+Defer all IHP work, including a pilot. Compare **5–6 SKY130 engines** (`ngspice-47` anchor + `Xyce 7.10`, `Sansho`, `Ohmic`, `Sumac`, `Zams`) on the identical full **8-vCPU `c8a.2xlarge`** machine (`--cpuset-cpus=0-7`, `MemoryMax=12G`, `SwapTotal == 0`).
 
-Defer all IHP work, including a pilot. Fill Engine #3 and Engine #4 only after
-license clearance, SKY130 parsing, Step 0 MOS/R/C parity (adopting engine-neutral
-DC central finite-difference `dI/dV` for nonlinear resistors due to `ngspice-47`
-`KNOWN_REF_BUG` on `res_high_po_0p35` `.ac`) and accuracy within the RSS cap on
-at least two KNOWN decks. Publish failed gates. Speed plays no part in selection.
-
-- Keep `simulators/xyce/Dockerfile` minimal (pure SKY130, Trilinos 14.4.0 +
-  OpenBLAS + SuiteSparse, zero ADMS/ParMETIS/NICSLU/MKL) and evaluate
-  `Sansho` (Rust, `MIT OR Apache-2.0`). Assign `Xyce` to #3 and `Sansho` to #4
-  (Engine #4 or optional `v0.2.1` SKY130 prep for `CyberdyneCorp/ohmic` may
-  follow without delaying `v0.2`).
-- Promote v0.1 UNSEEN decks to KNOWN and add TinyWhisper RF PEX as KNOWN.
-  After freezing the engines, select at least three fresh, disjoint SKY130
-  holdouts via a public randomness beacon (or admit all qualifying pool members
-  with an exhaustive rejection log).
-- Run a public ngspice Baseline Challenge and a 7–14 day Pre-Freeze RFC.
-  Record silence as `NO UPSTREAM REVIEW`. Publish `CANONICAL_PAIRED` results.
+- **Single 8-vCPU Main Track**: Drops mandatory `1T` Stage-2 timing (~60–63% Stage-2 wall savings). Admission and timeouts standardize on `ngspice-47 8T klu-1e-4`: `10–600s` -> Timed Core (`T_core = min(3600, max(600, ceil(8 * A_8T)))`, guard `5*(A_8T + T_core)`), `600–1800s` -> `Gate-only` (`openram-1k-sram` at `703s` 8T, `T_gate = min(5400, ceil(4 * A_8T)) = 2,812s`, guard `A_8T + T_gate`, single run, counts in coverage only). Optional `1T == 8T` 0-ULP badge runs only on `<= 60s` decks as an unranked Page-2 diagnostic (never MPI).
+- **No-Handcuffs `K = 4` Official Global Settings & 14-Day Public RFC**: Each engine enters `Slot 1 = default` + up to 3 publicly documented global settings (including official acceleration/solver/parallelism modes like `ax`/`vx`, TICER, dormancy, or `Xyce` MPI `-np 1/4/8`). Zero per-deck bench tuning, zero netlist mutation / bench-injected `rshunt`, zero deck-fingerprinting. Selection on Timed `KNOWN` 8-vCPU picks **max `PASS` count (`>= 2` required for all engines including `Zams`) -> descending `A_8T` hardness bit-vector -> identical-set fastest Stage-1 geomean (2% lower-slot deadband)** and freezes that 1 setting unchanged for `UNSEEN`. Stage 2 runs single-row (`global_qualified` only) with uniform `1 warmup + 4 measured (AB/BA/BA/AB)`, symmetric early-stop, `calib_version: 2` demoted to diagnostic `WARN` only, and track-level `timing_status` (`OK | NOISY | INVALID`, max 1 full-block retry).
+- **Hardened `verify_v02.py` Neutral Referee (Mandatory Pre-Page-1 Gate)**: Kills 2000-pt fixed grid in favor of **union accepted timestamps** + exact time-weighted L2 RMSE (`<= max(2.5 mV, 0.25% swing)`), peak (`<= max(10 mV, 1.0% swing)`), per-window & full-span signed supply-charge conservation (`<= max(2%, 1 uA * T_win)`), switching sample-point rail gate (`<= max(20 mV, 2% VDD)`), oscillator `<= 0.1%` (1,000 ppm) freq / `<= 0.5 pp` duty, and Step-0 **High-Z Charge-Hold Canary** (`1 pF @ 1.8 V, 1 ms, droop <= 3 mV` enforcing permanent global shunt `<= 1e-12 S/node`). Deletes Zams-only `ZAMS_REF_MISMATCH`; adds post-freeze `Xyce`/`Ohmic` reference cross-check and per-engine `(engine, deck) -> QUARANTINED_STEP0` quarantine + DC central-FD `dI/dV` for nonlinear resistors.
+- **Pure-OSS `Xyce 7.10` MPI Attempt (Timeboxed `T_freeze - 72h`)**: Attempt `trilinos-MPI-base.cmake` + `OpenMPI` + built-in `Zoltan` PHG + `SuiteSparse/AMD` with **zero `ParMETIS`** (verified via `ldd`/CMake/SBOM), `OMP/OPENBLAS_NUM_THREADS=1` per rank, and `14/14` Step-0 across `-np 1/4/8`. If unmet by `T_freeze - 72h`, ship serial `Xyce 7.10` on the same 8-vCPU board badged `1T (serial)` (`"MPI build not qualified"`) + optional unranked Page-2 `1T-vs-1T` footnote.
+- **Cohort, 1-VM-per-Pair AWS Layout & Page-1 Transparency**: `6 Timed KNOWN + 1 Gate-only KNOWN (openram) + 4 Timed UNSEEN` (salted hash of `>= 6`-repo pool + future randomness beacon `T_beacon > T_freeze`; `T_freeze` = first `00:00 UTC >= 336h` post-RFC, setting PRs close `T_freeze - 72h`). Run 1 shared Reference VM (`--hours 4`) + 1 dedicated `c8a.2xlarge` Pair VM (`--hours 8`) per `(ngspice-47, contestant_i)` pair under `$10/VM` guard + atomic cross-`run_id` `$40` campaign cumulative ledger. Page 1 discloses Line-1 shared Zams/OSB ownership, exact CLI/options, approximation badges + `.raw` `max_dt / deck_tmax`, `effective_cores`, `memory.peak`, `default: n/N PASS`, coverage-first sorting (`UNSEEN` primary, `KNOWN` "selection set"), failure-reason matrix, and `% of gate` accuracy errors (zero transitive ratios).
 
 ### v0.3 — Add IHP SG13G2 and open adapter contributions
 

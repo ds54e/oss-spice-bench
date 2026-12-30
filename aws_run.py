@@ -14,14 +14,18 @@ import time
 import uuid
 
 import fetch
+import v02_protocol
 
 INSTANCE = "m8a.2xlarge"
 PROJECT = "oss-spice-bench"
 # tmpfs size, per-simulator memory.max
 HOSTS = {INSTANCE: ("6G", "24G"), "c8a.2xlarge": ("2G", "12G")}
-BUILD_FILES = ("Dockerfile", "calib.c", "bench.py", "verify.py", "fetch.py",
+BUILD_FILES = ("Dockerfile", "calib.c", "osb_exec.c", "bench.py", "verify.py",
+               "verify_v02.py", "v02_protocol.py", "host_runner.py", "fetch.py",
                "manifest.json", "result.schema.json", "LICENSE")
+BUILD_DIRS = ("simulators",)
 HARD_CAP = 25.0
+CAMPAIGN_HARD_CAP = 40.0
 DEFAULT_S3_HOURS = 6
 
 
@@ -78,9 +82,10 @@ def user_data(args, attempt, completed=(), selections=(), cache_url=None):
     if cache_url:
         restore = f"install -m 600 /dev/null /mnt/osb/cache-url\nprintf '%s' {shlex.quote(cache_url)} > /mnt/osb/cache-url\n"
         resume.extend(["--cache-url-file", "/work/cache-url"])
-    checkout = f"""git clone --depth 1 --branch manifest-freeze-v0.1 {shlex.quote(args.repo)} /opt/osb
+    tag = getattr(args, "manifest_tag", None) or "manifest-freeze-v0.1"
+    checkout = f"""git clone --depth 1 --branch {shlex.quote(tag)} {shlex.quote(args.repo)} /opt/osb
 cd /opt/osb
-test "$(git rev-parse HEAD)" = "$(git rev-parse 'refs/tags/manifest-freeze-v0.1^{{commit}}')"
+test "$(git rev-parse HEAD)" = "$(git rev-parse {shlex.quote(f'refs/tags/{tag}^{{commit}}')})"
 """
     return body+f"deadline={deadline}\n"+guest_script(
         args, checkout, ["--s3-prefix", prefix, *resume], restore)
@@ -219,7 +224,7 @@ def preflight(args):
             if not args.ssh_key.is_file():
                 raise ValueError("missing SSH identity file")
             if not args.ngspice_only_preflight:
-                verify_public_freeze_tag(args.repo, manifest["manifest_tag"], BUILD_FILES)
+                verify_public_freeze_tag(args.repo, manifest["manifest_tag"], (*BUILD_FILES, *BUILD_DIRS))
             return
         if not fetch.https(args.repo) or args.profile.startswith("REQUIRED"):
             raise ValueError("provide --repo and --profile")
@@ -350,21 +355,47 @@ def ssh_campaign(args, instance, archive, script):
         raise RuntimeError(f"incomplete SSH run, inspect {args.out_dir}")
 
 
+def bundle_build_inputs(archive, files=BUILD_FILES, dirs=BUILD_DIRS):
+    """Create a reproducible tar.gz bundle rejecting symlinks and recursively adding BUILD_DIRS."""
+    with tarfile.open(archive, "w:gz") as bundle:
+        for name in files:
+            p = Path(name)
+            if not p.is_file() or p.is_symlink():
+                raise ValueError("expected regular build input: "+name)
+            bundle.add(name, recursive=False)
+        for dname in dirs:
+            dp = Path(dname)
+            if not dp.exists():
+                continue
+            if not dp.is_dir() or dp.is_symlink():
+                raise ValueError("expected regular build directory: "+dname)
+            for child in sorted(dp.rglob("*")):
+                if child.is_symlink():
+                    raise ValueError("symlink forbidden in build inputs: "+str(child))
+                if child.is_file():
+                    bundle.add(str(child), recursive=False)
+
+
 def execute_ssh(args):
     if project_instances(args.project_tag):
         raise RuntimeError("existing benchmark instances")
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if any(args.out_dir.iterdir()):
         raise ValueError("choose an empty --out-dir for SSH results")
+    if getattr(args, "campaign_ledger", None):
+        v02_protocol.reserve_campaign_vm(
+            args.campaign_ledger,
+            campaign_id=getattr(args, "campaign_id", None) or args.project_tag,
+            vm_run_id=args.run_id,
+            hours=watchdog_hours(args),
+            vm_cap_usd=getattr(args, "vm_cap_usd", v02_protocol.DEFAULT_VM_CAP_USD),
+            campaign_cap_usd=getattr(args, "campaign_cap_usd", CAMPAIGN_HARD_CAP),
+        )
     script = ssh_script(args)
     request = launch_request(args, user_data(args, "vm-1"))
     with tempfile.TemporaryDirectory(dir=".") as tmp:
         archive = Path(tmp).resolve()/"osb.tar.gz"
-        with tarfile.open(archive, "w:gz") as bundle:
-            for name in BUILD_FILES:
-                if not Path(name).is_file() or Path(name).is_symlink():
-                    raise ValueError("expected regular build input: "+name)
-                bundle.add(name, recursive=False)
+        bundle_build_inputs(archive, BUILD_FILES, BUILD_DIRS)
         launch(request, False, lambda instance: ssh_campaign(args, instance, archive, script),
                hours=watchdog_hours(args))
 
@@ -440,6 +471,11 @@ def main():
     for name in ("ami", "subnet", "security-group", "profile", "repo"):
         p.add_argument("--"+name, default="REQUIRED-"+name)
     p.add_argument("--max-budget-usd", type=float, default=25.0)
+    p.add_argument("--manifest-tag", default=None, help="override manifest freeze tag for git clone checkout")
+    p.add_argument("--campaign-ledger", type=Path, default=None, help="atomic cross-run_id campaign reservation ledger JSON")
+    p.add_argument("--campaign-id", default=None, help="campaign identifier in --campaign-ledger")
+    p.add_argument("--vm-cap-usd", type=float, default=v02_protocol.DEFAULT_VM_CAP_USD)
+    p.add_argument("--campaign-cap-usd", type=float, default=CAMPAIGN_HARD_CAP)
     args = p.parse_args()
     try:
         if args.preflight_refs and not args.ngspice_only_preflight:

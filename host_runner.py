@@ -205,7 +205,8 @@ def load_adapter(adapter_dir, *, image_ref=None, image_digest=None):
 
 def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=None,
                         threads=1, setting="default", memory_limit=DEFAULT_MEMORY_LIMIT,
-                        container_name=None, remove_on_exit=False, cpuset=None):
+                        container_name=None, remove_on_exit=False, cpuset=None,
+                        exec_wrapper_path=None):
     if threads not in spec.supports_threads:
         raise ValueError(f"{spec.engine_id} does not support {threads}T (allowed: {spec.supports_threads})")
     cpus = cpuset if cpuset is not None else ("0" if threads == 1 else f"0-{threads - 1}")
@@ -231,7 +232,14 @@ def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=
         cmd.extend(["--name", container_name])
     if pdk_dir is not None:
         cmd.extend(["-v", f"{Path(pdk_dir).resolve()}:/pdk:ro"])
+    if exec_wrapper_path is not None:
+        cmd.extend([
+            "-v", f"{Path(exec_wrapper_path).resolve()}:/usr/local/bin/osb-exec:ro",
+            "--entrypoint", "/usr/local/bin/osb-exec",
+        ])
     cmd.append(spec.image_ref)
+    if exec_wrapper_path is not None:
+        cmd.extend(["--meta", "/work/out/.osb_exec.json", "/usr/local/bin/osb-adapter-run"])
     cmd.extend(["--deck", "/work/deck.sp", "--raw", "/work/out/out.raw", "--threads", t_str])
     if spec.engine_id != "_canary":
         cmd.extend(["--setting", setting])
@@ -283,7 +291,7 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                        pdk_dir=None, runtime="podman", memory_limit=DEFAULT_MEMORY_LIMIT,
                        work_parent=None, read_raw_fn=None, archive_zst_path=None,
                        enforce_swap_zero=True, max_raw_bytes=DEFAULT_MAX_RAW_BYTES,
-                       startup_overhead_s=None, cpuset=None):
+                       startup_overhead_s=None, cpuset=None, exec_wrapper_path=None):
     """Execute one container invocation under host-owned timing, cgroup inspect, and safe raw I/O."""
     if enforce_swap_zero:
         assert_swap_zero()
@@ -300,7 +308,7 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
             runtime, spec, deck_path=deck_path, out_dir=out_dir, home_dir=home_dir,
             pdk_dir=pdk_dir, threads=threads, setting=setting,
             memory_limit=memory_limit, container_name=cname, remove_on_exit=False,
-            cpuset=cpuset,
+            cpuset=cpuset, exec_wrapper_path=exec_wrapper_path,
         )
 
         tick_threads = 8 if cpuset == "0-7" else threads
@@ -369,11 +377,29 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                 if raw_path.is_symlink() or raw_path.exists():
                     raw_path.unlink()
 
+        exec_meta = None
+        meta_path = out_dir / ".osb_exec.json"
+        if exec_wrapper_path is not None and meta_path.exists():
+            try:
+                with open_raw_safely(meta_path, max_bytes=65536) as mf:
+                    exec_meta = json.loads(mf.read().decode())
+            except Exception:
+                exec_meta = None
+
+        outer_wall_s = wall_s
+        if exec_meta and isinstance(exec_meta.get("exec_wall_s"), (int, float)) and exec_meta["exec_wall_s"] > 0:
+            wall_s = float(exec_meta["exec_wall_s"])
+        cpu_s = inspected.get("cpu_s")
+        if cpu_s is None and exec_meta and isinstance(exec_meta.get("cpu_s"), (int, float)):
+            cpu_s = float(exec_meta["cpu_s"])
+        peak_rss_bytes = inspected.get("peak_rss_bytes")
+        if peak_rss_bytes is None and exec_meta and isinstance(exec_meta.get("peak_rss_bytes"), int) and exec_meta["peak_rss_bytes"] > 0:
+            peak_rss_bytes = int(exec_meta["peak_rss_bytes"])
+
         flags = []
-        if startup_overhead_s is not None and wall_s > 0 and startup_overhead_s > STARTUP_OVERHEAD_MAX_FRAC * wall_s:
+        if exec_wrapper_path is None and startup_overhead_s is not None and wall_s > 0 and startup_overhead_s > STARTUP_OVERHEAD_MAX_FRAC * wall_s:
             flags.append("SHORT_DECK_OVERHEAD")
 
-        cpu_s = inspected.get("cpu_s")
         effective_cores = (cpu_s / wall_s) if (cpu_s is not None and wall_s > 0) else None
 
         return {
@@ -384,10 +410,11 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
             "threads": threads,
             "setting": setting,
             "wall_s": wall_s,
+            "outer_wall_s": outer_wall_s,
             "cpu_s": cpu_s,
             "effective_cores": effective_cores,
             "startup_overhead_s": startup_overhead_s,
-            "peak_rss_bytes": inspected.get("peak_rss_bytes"),
+            "peak_rss_bytes": peak_rss_bytes,
             "oom_killed": oom_killed,
             "steal_pct": steal_pct,
             "overhead_flags": flags,
