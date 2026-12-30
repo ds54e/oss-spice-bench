@@ -137,8 +137,8 @@ class V02ProtocolTests(unittest.TestCase):
                 "engine_id": "fast-partial", "version": "1.0", "adopted_slot": "vx", "cli": "sim --preset vx",
                 "approx_badges": "TMAX_RELAXED ×6", "max_dt_ratio": 5.9, "parallelism": "8T",
                 "effective_cores": 6.4, "peak_rss_mib": 512, "default_pass": 1, "default_total": 6,
-                "unseen_pass": 2, "unseen_total": 4, "unseen_paired": 2, "unseen_timed": 4, "unseen_geomean": 3.5,
-                "known_pass": 3, "known_total": 7, "known_paired": 3, "known_timed": 6, "known_geomean": 2.9,
+                "unseen_pass": 1, "unseen_total": 4, "unseen_paired": 1, "unseen_timed": 4, "unseen_geomean": 3.5,
+                "known_pass": 2, "known_total": 7, "known_paired": 2, "known_timed": 6, "known_geomean": 2.9,
                 "accuracy_pct_summary": "med 42% / worst 88% (d1)",
             },
             {
@@ -158,7 +158,12 @@ class V02ProtocolTests(unittest.TestCase):
         self.assertIn("The same author maintains Zams and oss-spice-bench.", md)
         self.assertIn("Best on 8-vCPU `c8a.2xlarge`", md)
         self.assertLess(md.index("`steady-full`"), md.index("`fast-partial`"))
-        self.assertIn("INSUFFICIENT (<3)", md)
+        self.assertIn("N/A (<2; see matrix)", md)
+        self.assertIn("N/A (<3; see matrix)", md)
+        self.assertEqual(p.geomean_threshold_met(2, 4), (True, 2))
+        self.assertEqual(p.geomean_threshold_met(1, 4), (False, 2))
+        self.assertEqual(p.geomean_threshold_met(2, 6), (False, 3))
+        self.assertEqual(p.geomean_threshold_met(3, 6), (True, 3))
         self.assertIn("0.850×", md)
         self.assertIn("LOW_UTIL", md)
         self.assertIn("TIMEOUT (>4× anchor)", md)

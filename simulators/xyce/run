@@ -24,6 +24,7 @@ ALLOWED_SETTINGS = {
     "reltol-1e-4-np1": ("1e-4", None, 1),
     "reltol-1e-4-np4": ("1e-4", None, 4),
     "reltol-1e-4-np8": ("1e-4", None, 8),
+    "reltol-3e-5": ("3e-5", None, 1),
     "reltol-1e-5": ("1e-5", None, 1),
     "reltol-3e-4": ("3e-4", None, 1),
     "gear-1e-4": ("1e-4", "gear", 1),
@@ -119,7 +120,13 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
     save_vecs = []
     seen_scale = False
     has_target_print = False
+    timeint_tokens = []
     target_file_exact = f"file={raw_path}"
+
+    def _merge_timeint(tok):
+        key = tok.split("=", 1)[0].lower()
+        timeint_tokens[:] = [t for t in timeint_tokens if t.split("=", 1)[0].lower() != key]
+        timeint_tokens.append(tok)
 
     for idx, line in enumerate(joined):
         if idx == 0:
@@ -160,14 +167,18 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
             # Already a Xyce-scoped .options package card (timeint/device/parser/nonlin/lisol)?
             xyce_pkgs = {"timeint", "device", "parser", "nonlin", "lisol", "output", "parallel", "dist"}
             if len(tokens) >= 2 and tokens[1].lower() in xyce_pkgs:
-                if tokens[1].lower() == "parser" and any(t.lower().startswith("scale=") for t in tokens[2:]):
+                pkg = tokens[1].lower()
+                if pkg == "timeint":
+                    for tok in tokens[2:]:
+                        _merge_timeint(tok)
+                    continue
+                if pkg == "parser" and any(t.lower().startswith("scale=") for t in tokens[2:]):
                     if scale_m is not None:
                         raise SystemExit("double scaling forbidden: deck contains .options parser scale while scale_m is set")
                     seen_scale = True
                 out.append(line)
                 continue
             kept = [tokens[0]]
-            timeint_opts = []
             for tok in tokens[1:]:
                 tl = tok.lower()
                 m_sc = re.match(r"(?i)^scale=(\S+)$", tok)
@@ -177,15 +188,13 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
                     seen_scale = True
                     out.append(f".options parser scale={m_sc.group(1)}")
                 elif tl.startswith(("reltol=", "abstol=", "method=", "maxord=")):
-                    # Translate bare SPICE3 ref/tolerance options into Xyce .options timeint
-                    timeint_opts.append(tok)
+                    # Translate bare SPICE3 ref/tolerance options into single deduplicated Xyce .options timeint
+                    _merge_timeint(tok)
                 elif tl.startswith(("vntol=", "chgtol=")):
                     # Xyce uses timeint reltol/abstol (no bare vntol/chgtol)
                     continue
                 else:
                     kept.append(tok)
-            if timeint_opts:
-                out.append(".options timeint " + " ".join(timeint_opts))
             if len(kept) > 1:
                 out.append(" ".join(kept))
             continue
@@ -198,13 +207,12 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
 
     if scale_m is not None and not seen_scale:
         inject.append(f".options parser scale={scale_m}")
-    timeint = []
     if reltol:
-        timeint.append(f"reltol={reltol}")
+        _merge_timeint(f"reltol={reltol}")
     if method:
-        timeint.append(f"method={method}")
-    if timeint:
-        inject.append(".options timeint " + " ".join(timeint))
+        _merge_timeint(f"method={method}")
+    if timeint_tokens:
+        inject.append(".options timeint " + " ".join(timeint_tokens))
     if save_vecs and not has_target_print:
         inject.append(f".print {print_kind} format=raw file={raw_path} " + " ".join(save_vecs))
 

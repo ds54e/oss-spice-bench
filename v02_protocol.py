@@ -205,7 +205,7 @@ def host_spread_warn(anchor_medians_by_vm, *, threshold=0.08):
 
 
 def geomean_threshold_met(n_paired, n_cohort_timed):
-    required = max(3, math.ceil(2 * n_cohort_timed / 3))
+    required = max(2, math.ceil(n_cohort_timed / 2))
     return n_paired >= required, required
 
 
@@ -285,18 +285,19 @@ def release_campaign_vm(ledger_path, *, campaign_id, vm_run_id, attempt="vm-1"):
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
-def render_v02_scoreboard_markdown(summary_rows, deck_matrix, *, campaign_id="v0.2",
+def render_v02_scoreboard_markdown(summary_rows, deck_matrix, *, stress_matrix=None, campaign_id="v0.2",
                                    reference_note="ngspice-47 (KLU, TMAX/2, ref-a/ref-b <= 20% gate)"):
-    """Render the locked v0.2 Page-1 transparency scoreboard (Best on 8-vCPU c8a.2xlarge)."""
+    """Render the locked v0.2 Page-1 3-table transparency scoreboard (Best on 8-vCPU c8a.2xlarge)."""
     lines = [
         f"# oss-spice-bench {campaign_id} — Best on 8-vCPU `c8a.2xlarge`",
         "",
         "> The same author maintains Zams and oss-spice-bench. All engines compete under identical published rules.",
         f"> Reference: {reference_note}. Direct same-VM `ngspice-47 / contestant` ratios ONLY (zero transitive rankings).",
+        "> Geomean speedups across different PASS sets are non-comparable and serve as reference only; Coverage is the primary sort key.",
         "",
-        "## Page 1 — Leaderboard (Sorted by UNSEEN Coverage -> KNOWN Coverage -> Alphabetical)",
+        "## Page 1 — Table 1: Core Leaderboard (Sorted by UNSEEN Coverage -> KNOWN Coverage -> Alphabetical)",
         "",
-        "| Engine | Adopted Slot & CLI | Approx & max_dt/TMAX | Parallelism & Util | Peak RSS | Default Gate | UNSEEN Holdout (Cov / Geomean) | KNOWN Selection Set (Cov / Geomean) | Accuracy (% of Gate, Med / Worst) |",
+        "| Engine | Adopted Slot & CLI | Approx & max_dt/TMAX | Parallelism & Util | Peak RSS | Core Default Gate | UNSEEN Core (Cov / Geomean) | KNOWN Core (Cov / Geomean) | Accuracy (% of Gate, Med / Worst) |",
         "| :--- | :--- | :--- | :--- | :---: | :---: | :--- | :--- | :--- |",
     ]
 
@@ -307,8 +308,8 @@ def render_v02_scoreboard_markdown(summary_rows, deck_matrix, *, campaign_id="v0
     for r in ordered:
         u_ok, u_req = geomean_threshold_met(r["unseen_paired"], r["unseen_timed"])
         k_ok, k_req = geomean_threshold_met(r["known_paired"], r["known_timed"])
-        u_geo = f"{r['unseen_geomean']:.3f}×" if (u_ok and r.get("unseen_geomean")) else f"INSUFFICIENT (<{u_req})"
-        k_geo = f"{r['known_geomean']:.3f}×" if (k_ok and r.get("known_geomean")) else f"INSUFFICIENT (<{k_req})"
+        u_geo = f"{r['unseen_geomean']:.3f}×" if (u_ok and r.get("unseen_geomean")) else f"N/A (<{u_req}; see matrix)"
+        k_geo = f"{r['known_geomean']:.3f}×" if (k_ok and r.get("known_geomean")) else f"N/A (<{k_req}; see matrix)"
         eff = r.get("effective_cores")
         eff_str = f"{eff:.2f}c" + (" `LOW_UTIL`" if eff <= 1.10 else "") if eff is not None else "N/A"
         rss = f"{r['peak_rss_mib']:.0f} MiB" if r.get("peak_rss_mib") is not None else "N/A"
@@ -328,15 +329,32 @@ def render_v02_scoreboard_markdown(summary_rows, deck_matrix, *, campaign_id="v0
         )
 
     engines = [r["engine_id"] for r in ordered]
+    has_oracle = any(d.get("oracle") for d in deck_matrix)
+    # Group UNSEEN Core above KNOWN Core so the sealed holdout set is unambiguously primary
+    cohort_rank = {"UNSEEN": 0, "KNOWN": 1, "GATE_ONLY": 2}
+    ordered_decks = sorted(deck_matrix, key=lambda d: (cohort_rank.get(d.get("cohort"), 3), d["deck_id"]))
     lines += [
         "",
-        "## Per-Deck Status & Failure-Reason Matrix (Identical Denominator, Zero Blank Cells)",
+        "## Page 1 — Table 2: Per-Deck Core Status & Speedup Matrix (UNSEEN Core First, Zero Blank Cells)",
         "",
-        "| Deck | Cohort | " + " | ".join(f"`{e}`" for e in engines) + " |",
-        "| :--- | :---: | " + " | ".join([":---:"] * len(engines)) + " |",
+        "| Deck | Cohort |" + (" Dual-Oracle |" if has_oracle else "") + " " + " | ".join(f"`{e}`" for e in engines) + " |",
+        "| :--- | :---: |" + (" :---: |" if has_oracle else "") + " " + " | ".join([":---:"] * len(engines)) + " |",
     ]
-    for deck in deck_matrix:
+    for deck in ordered_decks:
         cells = [str(deck["statuses"].get(e) or "N/A") for e in engines]
-        lines.append(f"| `{deck['deck_id']}` | `{deck['cohort']}` | " + " | ".join(cells) + " |")
+        ora_col = f" `{deck.get('oracle') or 'N/A'}` |" if has_oracle else ""
+        lines.append(f"| `{deck['deck_id']}` | `{deck['cohort']}` |{ora_col} " + " | ".join(cells) + " |")
+
+    if stress_matrix:
+        lines += [
+            "",
+            "## Page 1 — Table 3: Stress & Compatibility Track (Decoupled from Core Selection & Geomean)",
+            "",
+            "| Deck | Category | " + " | ".join(f"`{e}`" for e in engines) + " |",
+            "| :--- | :---: | " + " | ".join([":---:"] * len(engines)) + " |",
+        ]
+        for deck in sorted(stress_matrix, key=lambda d: d["deck_id"]):
+            cells = [str(deck["statuses"].get(e) or "N/A") for e in engines]
+            lines.append(f"| `{deck['deck_id']}` | `{deck.get('category') or 'STRESS_COMPAT'}` | " + " | ".join(cells) + " |")
 
     return "\n".join(lines) + "\n"

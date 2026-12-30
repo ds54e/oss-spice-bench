@@ -147,6 +147,7 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             d["recipe"]["uic"] = False
             d["recipe"]["score"] = {"vectors": ["v(x)"]}
             (root / (d["id"] + ".sp")).write_text("* dummy device\n")
+        (root / "Dockerfile").write_text("FROM scratch\n")
         return m
 
     def test_v02_full_pipeline_schema_fd_oracle_per_slot_canary_and_noisy_retry(self):
@@ -267,9 +268,13 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             self.assertNotIn(("xyce", "default-np1", known_ids[0]), runner.step0_quarantined)
             self.assertEqual(runner.selections["xyce"]["status"], "QUALIFIED")
 
-            # 4. COVERAGE_ONLY 'sumac' still ran UNSEEN & GATE_ONLY coverage gates!
+            # 4. 8B decoupled p_max < 2: 'sumac' stays unqualified (default fallback) yet STILL runs
+            # paired ABBA on passing Timed Core UNSEEN decks AND runs GATE_ONLY coverage!
             self.assertFalse(runner.selections["sumac"]["qualified"])
-            self.assertTrue(any(r["engine_id"] == "sumac" and r["role"] == "coverage_only" for r in rows))
+            self.assertTrue(any(
+                r["engine_id"] == "sumac" and r["cohort"] == "UNSEEN" and r["stage"] == 2 and r["repeat"] > 0
+                for r in rows
+            ))
             self.assertTrue(any(r["engine_id"] == "sumac" and r["role"] == "gate_only" for r in rows))
 
             # 5. complete.done and report.md exist & render Page-1 scoreboard + Page-2 Mx TMAX diagnostic!
@@ -733,10 +738,16 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             )
             r_cov.run()
             rep_cov = (r_cov.out / "report.md").read_text()
-            self.assertIn("`COVERAGE_ONLY`", rep_cov)
+            self.assertIn("`default (DEFAULT_FALLBACK)`", rep_cov)
             self.assertIn("| `6/6` PASS |", rep_cov)
+            self.assertIn("1.000×", rep_cov)
             cov_def_decks = {r["deck_id"] for r in r_cov.rows if r["engine_id"] == "zams" and r["setting"] == "default"}
             self.assertEqual(len(cov_def_decks), 6)
+            # 8B: default fallback STILL ran full paired ABBA repeats on passing Timed Core decks!
+            self.assertEqual(
+                len([r for r in r_cov.rows if r["engine_id"] == "zams" and r["stage"] == 2 and r["repeat"] > 0]),
+                6 * 4,
+            )
 
             # 5. Step-0 quarantine on default MUST override any stale PASS row in Default Gate!
             k_deck = dict(m["cohorts"]["cohort_a_known"][0], cohort="KNOWN", hash="a" * 64)
@@ -777,7 +788,7 @@ class V02RunnerIntegrationTests(unittest.TestCase):
                 "selections": {"xyce": {"qualified": True, "setting": "reltol-1e-4-np4"}},
             }
             rep_xy = v2r.render_v02_report_from_rows(xy_rows, xy_state)
-            self.assertIn("Anchor & oracle survivorship disclosure", rep_xy)
+            self.assertIn("Anchor & Dual-Oracle disclosure", rep_xy)
             self.assertIn("| `d-ok` | `KNOWN` | `XYCE_AGREES` |", rep_xy)
             self.assertIn("| `d-diff` | `UNSEEN` | `XYCE_NGSPICE_DISCREPANCY` |", rep_xy)
             self.assertIn("| `d-noraw` | `UNSEEN` | `UNAVAILABLE` |", rep_xy)
@@ -792,6 +803,210 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             )
             with self.assertRaises(FileNotFoundError):
                 r_miss.run()
+
+    def test_aborted_precedence_with_partial_pass_xyce_tight_tiebreaker_adapter_dedup_and_merge(self):
+        # 1. Partial PASS rows in an ABORTED latest Stage-2 attempt MUST NEVER render as PASS or XYCE_AGREES!
+        rows_ab = [
+            {"deck_id": "d1", "cohort": "KNOWN", "engine_id": "xyce", "stage": 2, "setting": "default-np1",
+             "repeat": 1, "attempt": 1, "pair_id": "p-ab", "status": "PASS", "wall_s": 20.0, "version": "7.10"},
+            {"deck_id": "d1", "cohort": "KNOWN", "engine_id": "ngspice-47", "stage": 2, "setting": "klu-1e-4",
+             "repeat": 2, "attempt": 1, "pair_id": "p-ab", "status": "TIMEOUT", "wall_s": 600.0},
+        ]
+        state_ab = {
+            "admissions": {"d1": "TIMED_CORE"},
+            "deck_cohorts": {"d1": "KNOWN"},
+            "selections": {"xyce": {"qualified": False, "setting": None}},
+            "default_slots": {"xyce": "default-np1"},
+            "completed_blocks": {"d1|xyce|1": {"pair_id": "p-ab", "outcome": "ABORTED"}},
+        }
+        rep_ab = v2r.render_v02_report_from_rows(rows_ab, state_ab)
+        self.assertIn("| `d1` | `KNOWN` | `SINGLE_ORACLE_NGSPICE` | TIMEOUT |", rep_ab)
+        self.assertIn("| `d1` | `KNOWN` | `UNAVAILABLE` | `default-np1`: latest attempt `1` aborted |", rep_ab)
+        self.assertNotIn("XYCE_AGREES", rep_ab)
+
+        # 2. DEFAULT_SLOTS_V02["xyce"] matches ratified X1 + simulators/xyce/run deduplicates .options timeint!
+        self.assertEqual(
+            v2r.DEFAULT_SLOTS_V02["xyce"],
+            ["default-np1", "reltol-1e-4-np1", "reltol-1e-4-np4", "reltol-1e-5"],
+        )
+        import importlib.machinery, importlib.util
+        xy_loader = importlib.machinery.SourceFileLoader("xyce_run_mod", str(Path(__file__).resolve().parents[1] / "simulators/xyce/run"))
+        xy_spec = importlib.util.spec_from_loader("xyce_run_mod", xy_loader)
+        xy_mod = importlib.util.module_from_spec(xy_spec)
+        xy_loader.exec_module(xy_mod)
+        self.assertEqual(xy_mod.parse_xyce_setting("reltol-3e-5"), ("3e-5", None, 1))
+        src_deck = "Test\n.option reltol=1e-3 abstol=1e-12\n.options timeint reltol=5e-4 maxord=2\n.tran 1n 10n\n.save v(out)\n.end\n"
+        adapted = xy_mod.adapt_deck_for_xyce(src_deck, reltol="3e-5")
+        timeint_lines = [ln for ln in adapted.splitlines() if ln.lower().startswith(".options timeint")]
+        self.assertEqual(len(timeint_lines), 1)
+        self.assertEqual(timeint_lines[0].lower().count("reltol="), 1)
+        self.assertIn("reltol=3e-5", timeint_lines[0])
+        self.assertIn("abstol=1e-12", timeint_lines[0])
+        self.assertIn("maxord=2", timeint_lines[0])
+
+        # 3. Page-2 tight-tol Xyce tie-breaker runs ONLY on waveform-WRONG decks & stays isolated from self.rows!
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "in"
+            out = Path(tmp) / "out"
+            root.mkdir()
+            out.mkdir()
+            m = self._make_manifest(root)
+            wrapper = Path(tmp) / "osb-exec"
+            wrapper.write_bytes(b"ELF")
+            specs = {
+                eng: hr.AdapterSpec(
+                    engine_id=eng, adapter_version="v0.2", license_engine="Apache-2.0",
+                    model_backend="test", supports_threads=(1, 4, 8),
+                    supports_pdks=("sky130A",), directory=root,
+                    image_ref=f"osb-{eng}:test", image_digest="sha256:test",
+                )
+                for eng in ("ngspice-47", "xyce", "zams")
+            }
+            tight_calls = []
+
+            def run_xy_tight(spec, deck_path, *, setting="default", **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                if spec.engine_id == "xyce" and setting == "reltol-3e-5":
+                    tight_calls.append(title)
+                    if title in ("jku-cdac-12b-pex", "v02-unseen-0"):
+                        return {"status": None, "reason": None, "wall_s": 40.0, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _sine_plot()
+                    return {"status": None, "reason": None, "wall_s": 40.0, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _sine_plot(offset=0.25)
+                if spec.engine_id == "xyce" and title in ("jku-cdac-12b-pex", "embelon-opamp-pex"):
+                    return {"status": None, "reason": None, "wall_s": 25.0, "outer_wall_s": 25.1, "cpu_s": 25.0, "effective_cores": 1.0, "peak_rss_bytes": 40 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot(offset=0.25)
+                return {"status": None, "reason": None, "wall_s": 20.0, "outer_wall_s": 20.1, "cpu_s": 80.0, "effective_cores": 4.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            r_xy = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="pair-xyce", instance_id="i-xy", boot_id="b-xy",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "xyce": specs["xyce"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "xyce": ["default-np1"]},
+                run_container_fn=run_xy_tight,
+            )
+            r_xy.run()
+            # Uniform UNSEEN Dual-Oracle check runs on ALL 3 UNSEEN Core decks + the 2 KNOWN WRONG decks!
+            self.assertEqual(
+                sorted(tight_calls),
+                ["embelon-opamp-pex", "jku-cdac-12b-pex", "v02-unseen-0", "v02-unseen-1", "v02-unseen-2"],
+            )
+            self.assertEqual(r_xy.page2_xyce_tight_diag["jku-cdac-12b-pex"]["verdict"], "TIGHT_XYCE_AGREES")
+            self.assertEqual(r_xy.page2_xyce_tight_diag["embelon-opamp-pex"]["verdict"], "TIGHT_XYCE_DISAGREES")
+            self.assertEqual(r_xy.page2_xyce_tight_diag["v02-unseen-0"]["verdict"], "DUAL_ORACLE_VERIFIED")
+            self.assertEqual(r_xy.page2_xyce_tight_diag["v02-unseen-1"]["verdict"], "ORACLE_DISPUTED")
+            self.assertFalse(any(r.get("setting") == "reltol-3e-5" for r in r_xy.rows))
+            rep_xy_t = (r_xy.out / "report.md").read_text()
+            self.assertIn("TIGHT_XYCE_AGREES", rep_xy_t)
+            self.assertIn("TIGHT_XYCE_DISAGREES", rep_xy_t)
+            self.assertIn("`DUAL_ORACLE_VERIFIED`", rep_xy_t)
+            # Table 2 groups UNSEEN Core above KNOWN Core!
+            t2_start = rep_xy_t.index("Table 2: Per-Deck Core Status")
+            self.assertLess(rep_xy_t.index("`v02-unseen-0`", t2_start), rep_xy_t.index("`jku-cdac-12b-pex`", t2_start))
+
+            # 3b. ref_basis_sha256 allows event-driven contestant version bump to reuse ref_state.json.gz,
+            # while failing closed if a deck/PDK/anchor changes!
+            m_bumped = json.loads(json.dumps(m))
+            m_bumped["simulators"]["zams"]["version"] = "v0.99.0"
+            self.assertEqual(v2r.compute_ref_basis_sha256(m), v2r.compute_ref_basis_sha256(m_bumped))
+            r_bump = v2r.V02Runner(
+                m_bumped, inputs_dir=root, output_dir=out, run_id="pair-bump", instance_id="i-b", boot_id="b-b",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "zams": specs["zams"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                ref_state_path=r_xy.out / "ref_state.json.gz", run_container_fn=run_xy_tight,
+            )
+            self.assertTrue(r_bump._load_ref_state(r_xy.out / "ref_state.json.gz"))
+            m_changed = json.loads(json.dumps(m))
+            m_changed["pdk"]["temperature_c"] = 85
+            r_bad = v2r.V02Runner(
+                m_changed, inputs_dir=root, output_dir=out, run_id="pair-badref", instance_id="i-x", boot_id="b-x",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "zams": specs["zams"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                ref_state_path=r_xy.out / "ref_state.json.gz", run_container_fn=run_xy_tight,
+            )
+            with self.assertRaisesRegex(ValueError, "ref_basis_sha256 mismatch"):
+                r_bad._load_ref_state(r_xy.out / "ref_state.json.gz")
+
+            # 3c. track="stress_compat" deck is excluded from Stage-1 selection, Core Default Gate, AND Core RSS!
+            m_sc = json.loads(json.dumps(m))
+            m_sc["cohorts"]["cohort_a_known"][0]["track"] = "stress_compat"
+            m_sc["cohorts"]["cohort_a_known"][0]["category"] = "COMPAT"
+            sc_did = m_sc["cohorts"]["cohort_a_known"][0]["id"]
+
+            def run_sc_heavy(spec, deck_path, *, setting="default", **kw):
+                res, plot = run_xy_tight(spec, deck_path, setting=setting, **kw)
+                if Path(deck_path).read_text().splitlines()[0].strip() == sc_did and spec.engine_id == "zams":
+                    res = dict(res, peak_rss_bytes=900 * 1024 * 1024)
+                return res, plot
+
+            r_sc = v2r.V02Runner(
+                m_sc, inputs_dir=root, output_dir=out, run_id="pair-sc", instance_id="i-sc", boot_id="b-sc",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "zams": specs["zams"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                run_container_fn=run_sc_heavy,
+            )
+            r_sc.run()
+            self.assertNotIn(sc_did, r_sc.selections["zams"].get("pass_decks") or [])
+            self.assertFalse(any(r["deck_id"] == sc_did and r["stage"] == 2 and r["repeat"] > 0 for r in r_sc.rows))
+            rep_sc = (r_sc.out / "report.md").read_text()
+            self.assertIn("Table 3: Stress & Compatibility Track", rep_sc)
+            self.assertIn(f"| `{sc_did}` | `COMPAT` | PASS (20.0s, 900 MiB) |", rep_sc)
+            self.assertIn("| 50 MiB | `5/5` PASS |", rep_sc)  # 900 MiB from stress_compat MUST NOT leak into Core Table 1!
+
+            # 3d. _load_ref_state rejects anchor_setting mismatch and incomplete deck ref_state!
+            r_bad_as = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="pair-badas", instance_id="i-as", boot_id="b-as",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                anchor_setting="klu-1e-3",
+                specs={"ngspice-47": specs["ngspice-47"], "zams": specs["zams"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-3"], "zams": ["default"]},
+                run_container_fn=run_xy_tight,
+            )
+            with self.assertRaisesRegex(ValueError, "anchor_setting mismatch"):
+                r_bad_as._load_ref_state(r_xy.out / "ref_state.json.gz")
+            with self.assertRaisesRegex(ValueError, "missing admission"):
+                r_bump._load_ref_state(r_xy.out / "ref_state.json.gz", expected_deck_ids=["nonexistent-deck"])
+
+            # 3e. Page-2 Xyce cross-check NEVER prints XYCE_AGREES when tight-tol says ORACLE_DISPUTED!
+            self.assertIn("| `v02-unseen-1` | `UNSEEN` | `XYCE_NGSPICE_DISCREPANCY` |", rep_xy_t)
+            self.assertIn("ORACLE_DISPUTED", rep_xy_t)
+
+            # 4. Multi-VM merge_v02_run_dirs merges 2 Pair VMs + flat Page-2 KNOWN diagnostic table!
+            r_za = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="pair-zams", instance_id="i-za", boot_id="b-za",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "zams": specs["zams"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                run_container_fn=run_xy_tight,
+            )
+            r_za.run()
+            lks_path = Path(tmp) / "local_known_selection.json"
+            lks_path.write_text(json.dumps({
+                "engines": {
+                    "zams": {
+                        "default_slot": "default",
+                        "stage1_rows": [
+                            {"deck_id": "jku-cdac-12b-pex", "setting": "default", "status": "TIMEOUT", "wall_s": 600.0},
+                            {"deck_id": "jku-cdac-12b-pex", "setting": "ax", "status": "PASS", "wall_s": 436.7},
+                        ],
+                    }
+                }
+            }))
+            m_rows, m_state, m_md = v2r.merge_v02_run_dirs([r_xy.out, r_za.out], local_known_selection_path=lks_path)
+            self.assertIn("`xyce`", m_md)
+            self.assertIn("`zams`", m_md)
+            self.assertIn("Unranked KNOWN Per-Deck Best Setting Diagnostic", m_md)
+            self.assertIn("436.70", m_md)
+            self.assertIn("Cross-VM Anchor Host Spread Diagnostic", m_md)
+            with self.assertRaisesRegex(ValueError, "duplicate contestant"):
+                v2r.merge_v02_run_dirs([r_xy.out, r_xy.out])
+            # Missing complete.done MUST fail closed in merge_v02_run_dirs!
+            (r_za.out / "complete.done").unlink()
+            with self.assertRaisesRegex(ValueError, "missing complete.done"):
+                v2r.merge_v02_run_dirs([r_xy.out, r_za.out])
 
             # Failed v0.2 preflight MUST raise nonzero!
             def smoke_run(spec, deck_path, **kw):
@@ -810,6 +1025,180 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "preflight failed"):
                 r_pf.run()
             self.assertFalse(json.loads((r_pf.out / "preflight_ngspice.json").read_text())["ok"])
+
+    def test_r2_codex_hardening_invariants(self):
+        """Regression tests for all 6 Codex R2 micro-P1 invariants:
+        1. Anchor-first repeat=0 crash before contestant row or completed_blocks -> active_pair_ids prevents rerun on resume.
+        2. Fresh TIGHT_XYCE_DISAGREES overrides pre-freeze deck_oracle_status AND surfaces on QUARANTINED_STEP0 / ABORTED Page 2 rows.
+        3. _load_ref_state requires both ref_basis_sha256 & anchor_dockerfile_sha256 and rejects empty plot_a {}.
+        4. _run_xyce_tight_tiebreakers checks step0_quarantined for reltol-3e-5 BEFORE cached page2_xyce_tight_diag.
+        5. merge_v02_run_dirs rejects conflicting anchor selection AND missing ref_basis_sha256.
+        """
+        import gzip
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "in"
+            out = Path(tmp) / "out"
+            root.mkdir()
+            out.mkdir()
+            m = self._make_manifest(root)
+            wrapper = Path(tmp) / "exec_wrapper.py"
+            wrapper.write_text("#!/usr/bin/env python3\n")
+            specs = {
+                eng: hr.AdapterSpec(
+                    engine_id=eng, adapter_version="v0.2", license_engine="Apache-2.0",
+                    model_backend="test", supports_threads=(1, 4, 8), supports_pdks=("sky130A",),
+                    directory=root, image_ref=f"osb-{eng}:test", image_digest="sha256:test",
+                )
+                for eng in ("ngspice-47", "xyce", "zams")
+            }
+
+            def ok_run(spec, deck_path, *, setting="default", **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                return {"status": None, "reason": None, "wall_s": 20.0, "outer_wall_s": 20.1, "cpu_s": 80.0, "effective_cores": 4.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            # 1. Produce valid ref_state, then test strict _load_ref_state checks
+            r_ref = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="r2-ref", instance_id="i-r", boot_id="b-r",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"]}, slots_by_engine={"ngspice-47": ["klu-1e-4"]},
+                ref_only=True, run_container_fn=ok_run,
+            )
+            r_ref.run()
+            ref_gz = r_ref.out / "ref_state.json.gz"
+            base_blob = json.loads(gzip.decompress(ref_gz.read_bytes()).decode("utf-8"))
+
+            for bad_name, mut, pat in [
+                ("no_basis", lambda b: b.pop("ref_basis_sha256", None), "missing ref_basis_sha256"),
+                ("no_df", lambda b: b.pop("anchor_dockerfile_sha256", None), "missing anchor_dockerfile_sha256"),
+                ("empty_plot", lambda b: b["refs"][next(iter(b["refs"]))].__setitem__("plot_a", {}), "invalid or empty waveform"),
+                ("no_time_transient", lambda b: b["refs"][next(iter(b["refs"]))].__setitem__("plot_a", {"v(a)": [0.0, 1.0], "v(b)": [1.0, 0.0]}), "missing time axis"),
+            ]:
+                b2 = json.loads(json.dumps(base_blob))
+                mut(b2)
+                p_bad = Path(tmp) / f"bad_{bad_name}.json.gz"
+                p_bad.write_bytes(gzip.compress(json.dumps(b2).encode("utf-8")))
+                with self.assertRaisesRegex(ValueError, pat):
+                    r_ref._load_ref_state(p_bad)
+
+            # 2. Anchor-first repeat=0 crash right after anchor row written (before completed_blocks & before contestant row)
+            k0 = m["cohorts"]["cohort_a_known"][0]["id"]
+            s2_anchor_calls = []
+            crashed_once = {"done": False}
+
+            def crash_after_anchor_fail(spec, deck_path, *, setting="default", **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                # Once Stage-2 starts for k0 (only after ref_state loaded -> stage2 calls ngspice without .options method=!)
+                if spec.engine_id == "ngspice-47" and title == k0 and ".options method=" not in txt:
+                    s2_anchor_calls.append(1)
+                    return {"status": "CRASH", "reason": "anchor segfault", "wall_s": 1.0, "exit_code": 139, "timed_out": False, "steal_pct": 0.0}, None
+                return {"status": None, "reason": None, "wall_s": 20.0, "outer_wall_s": 20.1, "cpu_s": 80.0, "effective_cores": 4.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            r_c1 = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="r2-crash", instance_id="i-c", boot_id="b-c",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "zams": specs["zams"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                ref_state_path=ref_gz, run_container_fn=crash_after_anchor_fail,
+            )
+            orig_save = r_c1._save_state
+            def crash_before_comp_save(decks=None):
+                if (k0, "zams", 1) in r_c1.completed_blocks and not crashed_once["done"]:
+                    crashed_once["done"] = True
+                    raise RuntimeError("simulated crash before completed_blocks save")
+                return orig_save(decks)
+            r_c1._save_state = crash_before_comp_save
+            # Force anchor-first order on repeat=0 by patching pairwise_anchor_schedule
+            orig_sched = hr.pairwise_anchor_schedule
+            def anchor_first_sched(*a, **kw):
+                res = orig_sched(*a, **kw)
+                res[0]["blocks"][0]["order"] = ["ngspice-47", "zams"]
+                return res
+            with patch("host_runner.pairwise_anchor_schedule", side_effect=anchor_first_sched):
+                with self.assertRaisesRegex(RuntimeError, "simulated crash"):
+                    r_c1.run()
+            self.assertEqual(len(s2_anchor_calls), 1)
+            # On resume, active_pair_ids MUST link the persisted anchor FLAKY row so k0 is NOT rerun!
+            r_c2 = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="r2-crash", instance_id="i-c", boot_id="b-c",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "zams": specs["zams"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                ref_state_path=ref_gz, resume=True, run_container_fn=crash_after_anchor_fail,
+            )
+            r_c2.run()
+            self.assertEqual(len(s2_anchor_calls), 1)
+            self.assertEqual(r_c2.completed_blocks[(k0, "zams", 1)]["outcome"], "ABORTED")
+
+            # 3. Table 2 & Page 2 fresh TIGHT_XYCE_DISAGREES precedence over pre-freeze DUAL_ORACLE_VERIFIED + QUARANTINED/ABORTED
+            st_rep = {
+                "run_id": "rep-check",
+                "admissions": {"d1": "TIMED_CORE", "d2": "TIMED_CORE"},
+                "deck_cohorts": {"d1": "KNOWN", "d2": "UNSEEN"},
+                "deck_tracks": {"d1": "core", "d2": "core"},
+                "deck_oracle_status": {"d1": "DUAL_ORACLE_VERIFIED"},
+                "selections": {"ngspice-47": {"setting": "klu-1e-4"}, "xyce": {"setting": "default-np1", "qualified": True}},
+                "default_slots": {"ngspice-47": "klu-1e-4", "xyce": "default-np1"},
+                "step0_quarantined": {"xyce|default-np1|d1": "step0 fail"},
+                "completed_blocks": {"d2|xyce|1": {"pair_id": "p2", "outcome": "ABORTED"}},
+                "page2_xyce_tight_diag": {
+                    "d1": {"verdict": "TIGHT_XYCE_DISAGREES", "reason": "v(out) RMSE"},
+                    "d2": {"verdict": "ORACLE_DISPUTED", "reason": "v(out) peak"},
+                },
+            }
+            fake_rows = [{"deck_id": "d1", "engine_id": "xyce", "setting": "default-np1", "stage": 1, "status": "QUARANTINED_STEP0"}]
+            md_rep = v2r.render_v02_report_from_rows(fake_rows, st_rep)
+            self.assertIn("| `d1` | `KNOWN` | `ORACLE_DISPUTED` |", md_rep)
+            self.assertIn("| `d1` | `KNOWN` | `XYCE_NGSPICE_DISCREPANCY` | `default-np1`: `QUARANTINED_STEP0`; tight-tol", md_rep)
+            self.assertIn("| `d2` | `UNSEEN` | `XYCE_NGSPICE_DISCREPANCY` | `default-np1`: latest attempt `1` aborted; tight-tol", md_rep)
+
+            # 4. _run_xyce_tight_tiebreakers: step0_quarantined overrides stale DUAL_ORACLE_VERIFIED on resume!
+            r_tq = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="r2-tq", instance_id="i-q", boot_id="b-q",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"], "xyce": specs["xyce"]},
+                slots_by_engine={"ngspice-47": ["klu-1e-4"], "xyce": ["default-np1"]},
+                run_container_fn=ok_run,
+            )
+            u0 = dict(m["cohorts"]["cohort_b_unseen"][0], cohort="UNSEEN")
+            r_tq.page2_xyce_tight_diag[u0["id"]] = {"verdict": "DUAL_ORACLE_VERIFIED", "status": "PASS"}
+            r_tq.step0_quarantined[("xyce", "reltol-3e-5", u0["id"])] = "newly quarantined"
+            r_tq._run_xyce_tight_tiebreakers([u0])
+            self.assertEqual(r_tq.page2_xyce_tight_diag[u0["id"]]["verdict"], "SINGLE_ORACLE_NGSPICE")
+            self.assertEqual(r_tq.page2_xyce_tight_diag[u0["id"]]["status"], "QUARANTINED_STEP0")
+
+            # 5. merge_v02_run_dirs rejects conflicting anchor selection AND missing ref_basis_sha256!
+            d_a = Path(tmp) / "m_a"
+            d_b = Path(tmp) / "m_b"
+            d_a.mkdir()
+            d_b.mkdir()
+            st_a = {
+                "run_id": "vm-a", "manifest_sha256": "aa" * 32, "ref_basis_sha256": "bb" * 32,
+                "admissions": {}, "selections": {"ngspice-47": {"setting": "klu-1e-4"}, "xyce": {"setting": "default-np1"}},
+            }
+            st_b = {
+                "run_id": "vm-b", "manifest_sha256": "aa" * 32, "ref_basis_sha256": "bb" * 32,
+                "admissions": {}, "selections": {"ngspice-47": {"setting": "sparse-1e-4"}, "zams": {"setting": "default"}},
+            }
+            (d_a / "v02_state.json").write_text(json.dumps(st_a))
+            (d_b / "v02_state.json").write_text(json.dumps(st_b))
+            with self.assertRaisesRegex(ValueError, "conflicting anchor selection"):
+                v2r.merge_v02_run_dirs([d_a, d_b], require_complete=False)
+            st_b["selections"]["ngspice-47"] = {"setting": "klu-1e-4"}
+            st_b.pop("ref_basis_sha256")
+            (d_b / "v02_state.json").write_text(json.dumps(st_b))
+            with self.assertRaisesRegex(ValueError, "missing ref_basis_sha256"):
+                v2r.merge_v02_run_dirs([d_a, d_b], require_complete=False)
+            st_b["ref_basis_sha256"] = "bb" * 32
+            st_b["selections"].pop("ngspice-47")
+            (d_b / "v02_state.json").write_text(json.dumps(st_b))
+            with self.assertRaisesRegex(ValueError, "missing anchor selection"):
+                v2r.merge_v02_run_dirs([d_a, d_b], require_complete=False)
 
 
 if __name__ == "__main__":

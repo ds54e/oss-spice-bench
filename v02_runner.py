@@ -38,7 +38,7 @@ REFERENCE_TIMEOUT_S = 3600
 DEFAULT_SLOTS_V02 = {
     "ngspice-47": ["klu-1e-3", "klu-1e-4", "klu-1e-5", "klu-gear-1e-4"],
     "zams": ["default", "cx", "ax", "vx"],
-    "xyce": ["default-np1", "reltol-1e-4-np1", "reltol-1e-4-np4", "reltol-1e-4-np8"],
+    "xyce": ["default-np1", "reltol-1e-4-np1", "reltol-1e-4-np4", "reltol-1e-5"],
     "ohmic": ["default", "reltol-1e-4", "reltol-1e-5", "gear-1e-4"],
     "sansho": ["default", "reltol-1e-4", "reltol-1e-5", "gear-1e-4"],
     "sumac": ["default", "reltol-1e-4", "reltol-1e-5", "gear-1e-4"],
@@ -56,6 +56,24 @@ ENGINE_DEFAULT_SLOT = {
 def default_slot_for(eng):
     """Canonical out-of-the-box default slot per engine (decoupled from slots_by_engine[0])."""
     return ENGINE_DEFAULT_SLOT.get(eng, "default")
+
+
+def compute_ref_basis_sha256(manifest):
+    """Content-address ONLY the reference-defining subset of the manifest (PDK, anchor, cohorts, gates, passives).
+
+    Decouples ngspice-47 ref_state.json.gz validity from contestant engine version bumps so event-driven
+    engine refreshes cleanly reuse reference waveforms while failing closed on ANY deck/PDK/anchor/gate change.
+    """
+    basis = {
+        "schema_version": manifest.get("schema_version"),
+        "pdk": manifest.get("pdk"),
+        "anchor": (manifest.get("simulators") or {}).get(ANCHOR_ENGINE),
+        "cohorts": manifest.get("cohorts"),
+        "accuracy_gates": manifest.get("accuracy_gates"),
+        "step0_parity": manifest.get("step0_parity"),
+        "passives": manifest.get("passives"),
+    }
+    return hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
 
 
 NONLINEAR_RES_FD_PREFIXES = ("res_high_po", "res_xhigh_po")
@@ -269,7 +287,12 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
     slot_meta = state.get("slot_metadata") or {}
     slots_by_engine = state.get("slots_by_engine") or {}
     deck_tmax_s = state.get("deck_tmax_s") or {}
+    deck_tracks = state.get("deck_tracks") or {}
+    deck_categories = state.get("deck_categories") or {}
+    deck_oracle_status = state.get("deck_oracle_status") or {}
     page2_tmax = state.get("page2_tmax_diag") or []
+    page2_xyce_tight = state.get("page2_xyce_tight_diag") or {}
+    page2_known_diag = state.get("page2_known_per_deck_diag") or []
     comp_blocks = {}
     for k, v in (state.get("completed_blocks") or {}).items():
         if isinstance(k, str) and k.count("|") >= 2:
@@ -289,14 +312,18 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
 
     summary_rows = []
     deck_matrix = []
+    stress_matrix = []
 
-    active_decks = [d for d in sorted(decks_meta) if d not in disputed and admissions.get(d) in ("TIMED_CORE", "GATE_ONLY", None)]
+    core_deck_ids = [d for d in sorted(decks_meta) if deck_tracks.get(d, "core") == "core"]
+    stress_deck_ids = [d for d in sorted(decks_meta) if deck_tracks.get(d, "core") == "stress_compat"]
+    active_decks = [d for d in core_deck_ids if d not in disputed and admissions.get(d) in ("TIMED_CORE", "GATE_ONLY", None)]
     known_active = [d for d in active_decks if decks_meta[d] == "KNOWN"]
     unseen_active = [d for d in active_decks if decks_meta[d] == "UNSEEN"]
     known_timed = [d for d in known_active if admissions.get(d, "TIMED_CORE") == "TIMED_CORE"]
     unseen_timed = [d for d in unseen_active if admissions.get(d, "TIMED_CORE") == "TIMED_CORE"]
 
     per_deck_status = {d: {} for d in sorted(decks_meta)}
+    per_stress_status = {d: {} for d in stress_deck_ids}
     for eng in engines:
         sel = selections.get(eng) or {}
         def_slot = (state.get("default_slots") or {}).get(eng) or default_slot_for(eng)
@@ -308,6 +335,28 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
         for d in sorted(decks_meta):
             if d in disputed:
                 per_deck_status[d][eng] = "DISPUTED_REF"
+                continue
+            if d in stress_deck_ids:
+                # Stress/Compat table displays status + wall_s + RSS only (strictly decoupled from Core stats!)
+                sr = [
+                    r for r in rows
+                    if r["deck_id"] == d and r["engine_id"] == eng and r.get("setting") == adopted
+                ]
+                if f"{eng}|{adopted}|{d}" in step0_q:
+                    per_stress_status[d][eng] = "QUARANTINED_STEP0"
+                elif sr:
+                    last_sr = sr[-1]
+                    sst = last_sr.get("status") or "N/A"
+                    if sst == "PASS":
+                        w_s = last_sr.get("wall_s")
+                        rss_b = last_sr.get("peak_rss_bytes")
+                        w_txt = f"{w_s:.1f}s" if isinstance(w_s, (int, float)) else "N/A"
+                        r_txt = f", {rss_b / 1048576.0:.0f} MiB" if isinstance(rss_b, (int, float)) and rss_b > 0 else ""
+                        per_stress_status[d][eng] = f"PASS ({w_txt}{r_txt})"
+                    else:
+                        per_stress_status[d][eng] = sst
+                else:
+                    per_stress_status[d][eng] = "N/A"
                 continue
             tmax_d = deck_tmax_s.get(d)
             # Check Stage-2 rows strictly for the adopted slot (never mix settings like np1 + np8!)
@@ -327,22 +376,37 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
             all_s2_atts = [r.get("attempt", 1) for r in s2_eng] + ([max_comp_att] if max_comp_att is not None else [])
             latest_s2_att = max(all_s2_atts) if all_s2_atts else None
             latest_att_rows = [r for r in s2_eng if r.get("attempt", 1) == latest_s2_att] if latest_s2_att is not None else []
+            latest_att_pair_ids = {r.get("pair_id") for r in latest_att_rows if r.get("pair_id")}
+            anchor_failed_latest = [
+                r for r in rows
+                if r["deck_id"] == d and r["engine_id"] == ANCHOR_ENGINE and r["stage"] == 2
+                and r.get("attempt", 1) == latest_s2_att and r.get("pair_id") in latest_att_pair_ids
+                and r.get("status") != "PASS"
+            ] if latest_att_pair_ids else []
             latest_aborted = (
                 latest_s2_att is not None
-                and not latest_att_rows
-                and comp_blocks.get((d, eng, latest_s2_att), {}).get("outcome") == "ABORTED"
+                and (
+                    comp_blocks.get((d, eng, latest_s2_att), {}).get("outcome") == "ABORTED"
+                    or bool(anchor_failed_latest)
+                )
             )
             if f"{eng}|{adopted}|{d}" in step0_q:
                 st = "QUARANTINED_STEP0"
                 per_deck_status[d][eng] = st
             elif latest_aborted:
-                comp_pid = comp_blocks[(d, eng, latest_s2_att)].get("pair_id")
-                a_ab = [
+                c_ab = [r for r in latest_att_rows if r.get("status") != "PASS"]
+                comp_pid = (comp_blocks.get((d, eng, latest_s2_att)) or {}).get("pair_id")
+                a_ab = anchor_failed_latest or [
                     r for r in rows
                     if r["deck_id"] == d and r["engine_id"] == ANCHOR_ENGINE and r["stage"] == 2
                     and comp_pid and r.get("pair_id") == comp_pid and r["status"] != "PASS"
                 ]
-                st = a_ab[-1]["status"] if a_ab else "INCOMPLETE"
+                if c_ab:
+                    st = c_ab[-1]["status"]
+                elif a_ab:
+                    st = a_ab[-1]["status"]
+                else:
+                    st = "INCOMPLETE"
                 per_deck_status[d][eng] = st
             elif latest_att_rows:
                 att_rows = latest_att_rows
@@ -457,7 +521,7 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
         summary_rows.append({
             "engine_id": eng,
             "version": next((r.get("version") for r in rows if r["engine_id"] == eng and r.get("version")), "pinned"),
-            "adopted_slot": adopted if sel.get("qualified") else "COVERAGE_ONLY",
+            "adopted_slot": adopted if sel.get("qualified") else f"{adopted} (DEFAULT_FALLBACK)",
             "cli": meta_k.get("cli", f"--setting {adopted}"),
             "approx_badges": meta_k.get("approx_badges", "none"),
             "max_dt_ratio": max(dt_ratios) if dt_ratios else None,
@@ -479,11 +543,35 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
             "accuracy_pct_summary": acc_summary,
         })
 
-    for d in sorted(decks_meta):
+    xyce_rows_all = [r for r in rows if r.get("engine_id") == "xyce"]
+    for d in core_deck_ids:
         coh = "GATE_ONLY" if admissions.get(d) == "GATE_ONLY" else decks_meta[d]
-        deck_matrix.append({"deck_id": d, "cohort": coh, "statuses": per_deck_status[d]})
+        td_entry = page2_xyce_tight.get(d) if isinstance(page2_xyce_tight, dict) else None
+        oracle_badge = None
+        if d in disputed:
+            oracle_badge = "DISPUTED_REF"
+        elif isinstance(td_entry, dict) and td_entry.get("verdict") in (
+            "DUAL_ORACLE_VERIFIED", "ORACLE_DISPUTED", "SINGLE_ORACLE_NGSPICE"
+        ):
+            oracle_badge = td_entry["verdict"]
+        elif isinstance(td_entry, dict) and td_entry.get("verdict") == "TIGHT_XYCE_DISAGREES":
+            oracle_badge = "ORACLE_DISPUTED"
+        elif isinstance(td_entry, dict) and td_entry.get("verdict") == "TIGHT_XYCE_AGREES":
+            oracle_badge = "DUAL_ORACLE_VERIFIED"
+        elif d in deck_oracle_status:
+            oracle_badge = deck_oracle_status[d]
+        elif xyce_rows_all or page2_xyce_tight:
+            # Never grant DUAL_ORACLE_VERIFIED from adopted-slot PASS alone; require explicit tight-tol evidence!
+            oracle_badge = "SINGLE_ORACLE_NGSPICE"
+        deck_matrix.append({"deck_id": d, "cohort": coh, "oracle": oracle_badge, "statuses": per_deck_status[d]})
 
-    md = proto.render_v02_scoreboard_markdown(summary_rows, deck_matrix, campaign_id=campaign_id)
+    for d in stress_deck_ids:
+        cat = deck_categories.get(d) or ("STRESS" if admissions.get(d) == "GATE_ONLY" else "COMPAT")
+        stress_matrix.append({"deck_id": d, "category": cat, "statuses": per_stress_status[d]})
+
+    md = proto.render_v02_scoreboard_markdown(
+        summary_rows, deck_matrix, stress_matrix=stress_matrix, campaign_id=campaign_id
+    )
     sel_origin = state.get("selection_origin") or "author-selected (local KNOWN, no external RFC; open PR window)"
     slots_sha = state.get("slots_sha256")
     md += f"\n> **Selection provenance**: {sel_origin}"
@@ -491,14 +579,14 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
         md += f" (`slots_sha256={slots_sha[:16]}…`)"
     md += "\n"
     md += (
-        "> **Anchor & oracle survivorship disclosure**: v0.2 Core uses `ngspice-47` (`klu-1e-4` / `ref-a` vs `ref-b`) "
-        "as both the speed denominator and admission gatekeeper, which introduces `ngspice` survivorship bias. "
-        "Circuits excluded due to `ngspice-47` failure or self-disagreement (e.g., `caravel-ring-osc`, "
-        "`openfasoc-pmu-6stage`) are disclosed in the active frozen manifest (`rejected_candidates`); symmetric "
-        "Dual-Oracle (`ngspice` OR `Xyce`) and a pre-frozen `ngspice`-failed track are scheduled for `v0.3`.\n"
+        "> **Anchor & Dual-Oracle disclosure**: `v0.2` Core uses `ngspice-47` (`klu-1e-4` / `ref-a` vs `ref-b`) "
+        "as the speed denominator and pre-freeze `UNSEEN` gatekeeper, paired with `Xyce 7.10` tight-tolerance "
+        "Dual-Oracle verification (pre-freeze on `KNOWN Core`; uniform post-freeze on all `UNSEEN Core` decks "
+        "with zero post-hoc substitution). Excluded candidates (e.g. `caravel-ring-osc`, `embelon-opamp-pex`, "
+        "`openfasoc-pmu-6stage`) are disclosed in `rejected_candidates`; a pre-frozen `ngspice`-failed track "
+        "is scheduled for `v0.3`.\n"
     )
     # Page-2 Independent Xyce Cross-Check appendix (reuses Xyce Pair-VM rows at $0 extra AWS cost)
-    xyce_rows_all = [r for r in rows if r.get("engine_id") == "xyce"]
     if xyce_rows_all:
         xsel = selections.get("xyce") or {}
         x_def = (state.get("default_slots") or {}).get("xyce") or default_slot_for("xyce")
@@ -517,8 +605,16 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                 d_rsn = " ".join(str(d_rsn).splitlines()).replace("|", "/")
                 md += f"| `{d}` | `{coh}` | `DISPUTED_REF` | {d_rsn} |\n"
                 continue
+            td = page2_xyce_tight.get(d) if isinstance(page2_xyce_tight, dict) else None
+            tight_verdict = td.get("verdict") if isinstance(td, dict) else None
+            tight_note = ""
+            if tight_verdict:
+                t_rsn = " ".join(str(td.get("reason") or "").splitlines()).replace("|", "/")
+                tight_note = f"; tight-tol (`reltol=3e-5, tmax/2, np1`): `{tight_verdict}`" + (f" ({t_rsn})" if t_rsn else "")
+
             if f"xyce|{x_adopted}|{d}" in step0_q:
-                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{x_adopted}`: `QUARANTINED_STEP0` |\n"
+                q_status = "XYCE_NGSPICE_DISCREPANCY" if tight_verdict in ("ORACLE_DISPUTED", "TIGHT_XYCE_DISAGREES") else "UNAVAILABLE"
+                md += f"| `{d}` | `{coh}` | `{q_status}` | `{x_adopted}`: `QUARANTINED_STEP0`{tight_note} |\n"
                 continue
             # Strictly evaluate xyce's adopted setting and valid (non-orphaned) latest attempt rows
             xr_all = [
@@ -537,8 +633,9 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
             if x_all_atts:
                 max_xa = max(x_all_atts)
                 xr_eval = [r for r in xr_s2 if r.get("attempt", 1) == max_xa]
-                if not xr_eval and comp_blocks.get((d, "xyce", max_xa), {}).get("outcome") == "ABORTED":
-                    md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{x_adopted}`: latest attempt `{max_xa}` aborted |\n"
+                if comp_blocks.get((d, "xyce", max_xa), {}).get("outcome") == "ABORTED":
+                    a_status = "XYCE_NGSPICE_DISCREPANCY" if tight_verdict in ("ORACLE_DISPUTED", "TIGHT_XYCE_DISAGREES") else "UNAVAILABLE"
+                    md += f"| `{d}` | `{coh}` | `{a_status}` | `{x_adopted}`: latest attempt `{max_xa}` aborted{tight_note} |\n"
                     continue
                 xr_meas = [r for r in xr_eval if r.get("repeat", 0) > 0]
                 if xr_meas:
@@ -550,20 +647,35 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                 if row.get("status") != "WRONG":
                     return False
                 acc = row.get("accuracy")
-                return isinstance(acc, dict) and acc.get("status") == "WRONG"
+                return (
+                    isinstance(acc, dict)
+                    and acc.get("status") == "WRONG"
+                    and acc.get("error_kind") != "STRUCTURAL"
+                )
 
-            if xr_eval and all(r.get("status") == "PASS" for r in xr_eval):
-                md += f"| `{d}` | `{coh}` | `XYCE_AGREES` | `{x_adopted}` passed v0.2 accuracy gate vs `ngspice ref-a` |\n"
+            if tight_verdict in ("ORACLE_DISPUTED", "TIGHT_XYCE_DISAGREES"):
+                # Tight-tolerance disagreement MUST NEVER be masked as XYCE_AGREES!
+                base_note = f"`{x_adopted}` observed" if xr_eval else f"no `{x_adopted}` observation"
+                md += f"| `{d}` | `{coh}` | `XYCE_NGSPICE_DISCREPANCY` | {base_note}{tight_note} |\n"
+            elif xr_eval and all(r.get("status") == "PASS" for r in xr_eval):
+                md += f"| `{d}` | `{coh}` | `XYCE_AGREES` | `{x_adopted}` passed v0.2 accuracy gate vs `ngspice ref-a`{tight_note} |\n"
             elif any(_is_waveform_wrong(r) for r in xr_eval):
                 w = [r for r in xr_eval if _is_waveform_wrong(r)][-1]
                 rsn = " ".join(str(w.get("reason") or "accuracy mismatch").splitlines()).replace("|", "/")
-                md += f"| `{d}` | `{coh}` | `XYCE_NGSPICE_DISCREPANCY` | `{x_adopted}` disagreed with `ngspice ref-a` (`{rsn}`; single-voter flag, not auto-dispute) |\n"
+                md += f"| `{d}` | `{coh}` | `XYCE_NGSPICE_DISCREPANCY` | `{x_adopted}` disagreed with `ngspice ref-a` (`{rsn}`{tight_note}; single-voter flag, not auto-dispute) |\n"
             elif xr_eval:
                 last = xr_eval[-1]
                 rsn = " ".join(str(last.get("reason") or last.get("status") or "unavailable").splitlines()).replace("|", "/")
-                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{x_adopted}`: `{last.get('status')}` ({rsn}) |\n"
+                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{x_adopted}`: `{last.get('status')}` ({rsn}){tight_note} |\n"
             else:
-                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | No `{x_adopted}` observation |\n"
+                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | No `{x_adopted}` observation{tight_note} |\n"
+    if page2_known_diag:
+        md += "\n## Page 2 — Unranked KNOWN Per-Deck Best Setting Diagnostic\n\n"
+        md += "| Engine | Deck | Best Passing Slot | Best Wall (s) | Default Status |\n"
+        md += "| :--- | :--- | :---: | :---: | :---: |\n"
+        for item in page2_known_diag:
+            bw = f"{item['best_wall_s']:.2f}" if isinstance(item.get("best_wall_s"), (int, float)) else "N/A"
+            md += f"| `{item['engine_id']}` | `{item['deck_id']}` | `{item.get('best_slot') or 'NONE'}` | {bw} | `{item.get('default_status') or 'N/A'}` |\n"
     if page2_tmax:
         md += "\n## Page 2 — Unranked M× TMAX Anchor Diagnostic\n\n"
         for item in page2_tmax:
@@ -610,6 +722,7 @@ class V02Runner:
             fetch.sha256(self.manifest_path) if self.manifest_path and self.manifest_path.is_file()
             else hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
         )
+        self.ref_basis_sha256 = compute_ref_basis_sha256(manifest)
         now_wall = time.time()
         rem = budget_s if deadline_epoch is None else min(budget_s, deadline_epoch - now_wall)
         self.end = time.monotonic() + rem
@@ -677,9 +790,16 @@ class V02Runner:
         self.selections = {}             # engine_id -> selection dict
         self.stage1_status = {}          # (engine_id, slot, deck_id) -> status
         self.completed_blocks = {}       # (deck_id, engine_id, attempt) -> {"pair_id": ..., "outcome": ...}
+        self.active_pair_ids = {}        # (deck_id, engine_id, attempt) -> pair_id (persisted BEFORE block starts!)
         self.done_keys = {}              # resume_key_multi_engine(row) + (attempt, role) -> row
         self.rows = []
         self.page2_tmax_diag = []
+        self.page2_xyce_tight_diag = {}  # deck_id -> Page-2 untimed tight-tol Xyce tie-breaker / UNSEEN Dual-Oracle dict
+        self._deck_cohorts = {}
+        self._deck_tmax_s = {}
+        self._deck_tracks = {}
+        self._deck_categories = {}
+        self._deck_oracle_status = {}
 
         if self.resume:
             self._load_resume_state()
@@ -695,7 +815,9 @@ class V02Runner:
         blob = {
             "schema_version": "oss-spice-bench.ref-state/2",
             "manifest_sha256": self.manifest_sha256,
+            "ref_basis_sha256": self.ref_basis_sha256,
             "anchor_setting": self.anchor_setting,
+            "anchor_dockerfile_sha256": self.dockerfile_sha256.get(ANCHOR_ENGINE),
             "admissions": self.admissions,
             "anchor_walls_8t": self.anchor_walls_8t,
             "disputed_decks": sorted(self.disputed_decks),
@@ -712,7 +834,7 @@ class V02Runner:
         tmp.replace(target)
         self.upload_fn(target, self.s3_prefix)
 
-    def _load_ref_state(self, path):
+    def _load_ref_state(self, path, *, expected_deck_ids=None):
         p = Path(path)
         if not p.is_file():
             return False
@@ -721,23 +843,90 @@ class V02Runner:
             blob = json.loads(gzip.decompress(raw).decode("utf-8"))
         else:
             blob = json.loads(raw.decode("utf-8"))
-        if blob.get("manifest_sha256") != self.manifest_sha256:
-            raise ValueError("--ref-state manifest_sha256 mismatch")
-        self.admissions.update(blob.get("admissions") or {})
-        self.anchor_walls_8t.update(blob.get("anchor_walls_8t") or {})
+        if blob.get("schema_version") != "oss-spice-bench.ref-state/2":
+            raise ValueError("--ref-state invalid schema_version")
+        blob_basis = blob.get("ref_basis_sha256")
+        if not isinstance(blob_basis, str) or not blob_basis:
+            raise ValueError("--ref-state missing ref_basis_sha256")
+        if blob_basis != self.ref_basis_sha256:
+            raise ValueError("--ref-state ref_basis_sha256 mismatch")
+        if blob.get("anchor_setting") != self.anchor_setting:
+            raise ValueError(
+                f"--ref-state anchor_setting mismatch: {blob.get('anchor_setting')!r} != {self.anchor_setting!r}"
+            )
+        cur_anchor_df = self.dockerfile_sha256.get(ANCHOR_ENGINE)
+        blob_anchor_df = blob.get("anchor_dockerfile_sha256")
+        if not isinstance(blob_anchor_df, str) or not blob_anchor_df:
+            raise ValueError("--ref-state missing anchor_dockerfile_sha256")
+        if blob_anchor_df != cur_anchor_df:
+            raise ValueError("--ref-state anchor_dockerfile_sha256 mismatch")
+        adms = blob.get("admissions") or {}
+        walls = blob.get("anchor_walls_8t") or {}
+        refs_blob = blob.get("refs") or {}
+        deck_by_id = {
+            d["id"]: d
+            for d in (
+                (self.m.get("cohorts") or {}).get("cohort_a_known", [])
+                + (self.m.get("cohorts") or {}).get("cohort_b_unseen", [])
+            )
+            if isinstance(d, dict) and "id" in d
+        }
+        decoded_refs = {}
+        for did, ref_entry in refs_blob.items():
+            if not isinstance(ref_entry, dict) or not isinstance(ref_entry.get("plot_a"), dict):
+                raise ValueError(f"--ref-state invalid plot_a entry for deck {did!r}")
+            if not isinstance(ref_entry.get("info"), dict):
+                raise ValueError(f"--ref-state invalid info entry for deck {did!r}")
+            plot_a = _decode_plot(ref_entry["plot_a"])
+            d_meta = deck_by_id.get(did) or {}
+            rec = d_meta.get("recipe") or {}
+            is_dc = (rec.get("analysis") == "dc") or bool((rec.get("score") or {}).get("dc"))
+            try:
+                verify._valid(plot_a)
+                if not is_dc:
+                    if "time" not in plot_a:
+                        raise ValueError("missing time axis")
+                    verify._times(plot_a)
+                if len(plot_a) < 2:
+                    raise ValueError("missing signal vectors")
+            except (ValueError, KeyError, TypeError) as exc:
+                raise ValueError(f"--ref-state invalid or empty waveform in plot_a for deck {did!r}: {exc}") from exc
+            decoded_refs[did] = (plot_a, ref_entry["info"])
+        if expected_deck_ids is not None:
+            for did in expected_deck_ids:
+                if did not in adms:
+                    raise ValueError(f"--ref-state missing admission for deck {did!r}")
+                if adms[did] in ("TIMED_CORE", "GATE_ONLY"):
+                    w = walls.get(did)
+                    if not (isinstance(w, (int, float)) and math.isfinite(w) and w > 0):
+                        raise ValueError(f"--ref-state missing valid anchor_walls_8t for deck {did!r}")
+                    if did not in decoded_refs:
+                        raise ValueError(f"--ref-state missing plot_a for active deck {did!r}")
+        self.admissions.update(adms)
+        self.anchor_walls_8t.update(walls)
         self.disputed_decks.update(blob.get("disputed_decks") or [])
         self.fd_oracle_disputed.update(blob.get("fd_oracle_disputed") or [])
         # Never allow imported admissions to resurrect a deck marked DISPUTED_REF on this VM!
         for did in self.disputed_decks:
             self.admissions[did] = "INELIGIBLE"
-        for did, ref_entry in (blob.get("refs") or {}).items():
-            self.refs[did] = (_decode_plot(ref_entry["plot_a"]), ref_entry["info"])
+        self.refs.update(decoded_refs)
         return True
 
     def _save_state(self, decks=None):
+        if decks:
+            for d in decks:
+                self._deck_cohorts.setdefault(d["id"], d["cohort"])
+                self._deck_tracks.setdefault(d["id"], d.get("track", "core"))
+                if d.get("category"):
+                    self._deck_categories.setdefault(d["id"], d["category"])
+                if d.get("oracle_status"):
+                    self._deck_oracle_status.setdefault(d["id"], d["oracle_status"])
+                if d.get("recipe", {}).get("tmax_s") is not None:
+                    self._deck_tmax_s.setdefault(d["id"], d["recipe"]["tmax_s"])
         data = {
             "run_id": self.run_id,
             "manifest_sha256": self.manifest_sha256,
+            "ref_basis_sha256": self.ref_basis_sha256,
             "instance_id": self.instance_id,
             "boot_id": self.boot_id,
             "admissions": self.admissions,
@@ -753,10 +942,15 @@ class V02Runner:
             "step0_quarantined": {f"{e}|{s}|{d}": v for (e, s, d), v in self.step0_quarantined.items()},
             "engine_highz_failed": {f"{e}|{s}": v for (e, s), v in self.engine_highz_failed.items()},
             "completed_blocks": {f"{d}|{e}|{a}": v for (d, e, a), v in self.completed_blocks.items()},
+            "active_pair_ids": {f"{d}|{e}|{a}": v for (d, e, a), v in self.active_pair_ids.items()},
             "slot_metadata": {f"{k[0]}:{k[1]}" if isinstance(k, tuple) else str(k): v for k, v in self.slot_metadata.items()},
             "page2_tmax_diag": self.page2_tmax_diag,
-            "deck_cohorts": {d["id"]: d["cohort"] for d in decks} if decks else {},
-            "deck_tmax_s": {d["id"]: d["recipe"].get("tmax_s") for d in decks} if decks else {},
+            "page2_xyce_tight_diag": self.page2_xyce_tight_diag,
+            "deck_cohorts": dict(self._deck_cohorts),
+            "deck_tmax_s": dict(self._deck_tmax_s),
+            "deck_tracks": dict(self._deck_tracks),
+            "deck_categories": dict(self._deck_categories),
+            "deck_oracle_status": dict(self._deck_oracle_status),
         }
         p = self._state_path()
         tmp = p.with_suffix(".part")
@@ -792,7 +986,16 @@ class V02Runner:
             for k, v in (data.get("completed_blocks") or {}).items():
                 d, e, a = k.rsplit("|", 2)
                 self.completed_blocks[(d, e, int(a))] = v
+            for k, v in (data.get("active_pair_ids") or {}).items():
+                d, e, a = k.rsplit("|", 2)
+                self.active_pair_ids[(d, e, int(a))] = v
             self.page2_tmax_diag.extend(data.get("page2_tmax_diag") or [])
+            self.page2_xyce_tight_diag.update(data.get("page2_xyce_tight_diag") or {})
+            self._deck_cohorts.update(data.get("deck_cohorts") or {})
+            self._deck_tmax_s.update(data.get("deck_tmax_s") or {})
+            self._deck_tracks.update(data.get("deck_tracks") or {})
+            self._deck_categories.update(data.get("deck_categories") or {})
+            self._deck_oracle_status.update(data.get("deck_oracle_status") or {})
 
         # Auto-load persisted ref_state.json.gz on resume so self.refs is always populated!
         if self._ref_state_out_path().is_file():
@@ -1029,7 +1232,8 @@ class V02Runner:
         for eng in self.specs:
             if eng == ANCHOR_ENGINE:
                 continue
-            step0_slots = list(dict.fromkeys([*self.slots_by_engine[eng], self.default_slots[eng]]))
+            extra_slots = ["reltol-3e-5"] if eng == "xyce" else []
+            step0_slots = list(dict.fromkeys([*self.slots_by_engine[eng], self.default_slots[eng], *extra_slots]))
             for slot in step0_slots:
                 self.guard(60)
                 res_hz, plot_hz, _ = self._invoke(eng, v2.highz_charge_hold_deck(), setting=slot, timeout_s=60)
@@ -1106,7 +1310,7 @@ class V02Runner:
         if self.ref_state_path is not None:
             if not self.ref_state_path.is_file():
                 raise FileNotFoundError(f"missing --ref-state file: {self.ref_state_path}")
-            self._load_ref_state(self.ref_state_path)
+            self._load_ref_state(self.ref_state_path, expected_deck_ids=[d["id"] for d in decks])
             self._save_ref_state()
             return
 
@@ -1240,8 +1444,12 @@ class V02Runner:
         return row1
 
     def qualify_stage1(self, decks):
-        """Stage-1 K=4 selection strictly on Timed KNOWN 8-vCPU decks (resumable, zero overwrite)."""
-        known_timed = [d for d in decks if d["cohort"] == "KNOWN" and self.admissions.get(d["id"]) == "TIMED_CORE"]
+        """Stage-1 K=4 selection strictly on Timed KNOWN Core 8-vCPU decks (excludes Stress/Compat!)."""
+        known_timed = [
+            d for d in decks
+            if d["cohort"] == "KNOWN" and d.get("track", "core") == "core"
+            and self.admissions.get(d["id"]) == "TIMED_CORE"
+        ]
         known_ids = [d["id"] for d in known_timed]
         for eng in self.specs:
             if eng == ANCHOR_ENGINE:
@@ -1301,9 +1509,11 @@ class V02Runner:
             self._save_state(decks)
 
     def _run_independent_default_gates(self, active_decks):
-        """Run 1-shot untimed Default Gate across KNOWN+UNSEEN+GATE_ONLY whenever default != adopted/already-run."""
+        """Run 1-shot untimed Default Gate strictly across Core decks whenever default != adopted/already-run."""
         contestants = [e for e in self.specs if e != ANCHOR_ENGINE]
         for d in active_decks:
+            if d.get("track", "core") != "core":
+                continue
             a8 = self.anchor_walls_8t[d["id"]]
             is_gate = self.admissions.get(d["id"]) == "GATE_ONLY"
             t_lim = proto.timeouts_v02(a8, gate_only=is_gate)["timeout_s"]
@@ -1339,9 +1549,16 @@ class V02Runner:
                 )
 
     def run_paired_stage2(self, decks):
-        """Stage-2 Single-Row AB/BA/BA/AB (n=4 + 1 warmup), UNSEEN Gate, COVERAGE_ONLY, 1x NOISY retry."""
-        timed_decks = [d for d in decks if self.admissions.get(d["id"]) == "TIMED_CORE"]
-        gate_only_decks = [d for d in decks if self.admissions.get(d["id"]) == "GATE_ONLY"]
+        """Stage-2 Single-Row AB/BA/BA/AB (n=4 + 1 warmup) on Core decks + untimed Gate-only on GATE_ONLY & Stress/Compat."""
+        timed_decks = [
+            d for d in decks
+            if self.admissions.get(d["id"]) == "TIMED_CORE" and d.get("track", "core") == "core"
+        ]
+        gate_only_decks = [
+            d for d in decks
+            if self.admissions.get(d["id"]) in ("TIMED_CORE", "GATE_ONLY")
+            and (self.admissions.get(d["id"]) == "GATE_ONLY" or d.get("track", "core") == "stress_compat")
+        ]
         contestants = [e for e in self.specs if e != ANCHOR_ENGINE]
 
         for d in timed_decks:
@@ -1365,22 +1582,35 @@ class V02Runner:
                         )
                     continue
 
-                # COVERAGE_ONLY engine (p_max < 2): run n=1 Gate on UNSEEN and any KNOWN deck not yet measured at default (0 ABBA repeats)
-                if not qualified:
-                    has_s1 = any(
-                        r["deck_id"] == d["id"] and r["engine_id"] == eng
-                        and r["setting"] == chosen and r["stage"] == 1
-                        for r in self.rows
-                    )
-                    if d["cohort"] == "UNSEEN" or not has_s1:
-                        rk_c = (d["id"], eng, chosen, self._engine_threads(eng), 2, None, 0, 1, "coverage_only")
-                        if rk_c not in self.done_keys:
-                            self._gate_with_confirmation(d, eng, chosen, stage=2, role="coverage_only", timeout_s=t_s)
-                    continue
-
-                # On KNOWN: NEVER resurrect a deck that failed Stage-1!
-                if d["cohort"] == "KNOWN" and self.stage1_status.get((eng, chosen, d["id"])) != "PASS":
-                    continue
+                # 8B (4/4 unanimous): decouple p_max >= 2 setting adoption from Stage-2 ABBA timing!
+                # If p_max < 2, engine falls back to ENGINE_DEFAULT_SLOT (`chosen`), runs Gate on any
+                # unmeasured KNOWN deck or UNSEEN deck, and STILL runs full paired ABBA on EVERY passing Timed Core deck.
+                if d["cohort"] == "KNOWN":
+                    if (eng, chosen, d["id"]) not in self.stage1_status:
+                        rk_k1 = (d["id"], eng, chosen, self._engine_threads(eng), 1, None, 0, 1, "stage1")
+                        rk_k2 = (d["id"], eng, chosen, self._engine_threads(eng), 1, None, 0, 2, "stage1")
+                        if rk_k2 in self.done_keys:
+                            kg_row = self.done_keys[rk_k2]
+                        elif rk_k1 in self.done_keys:
+                            kg1 = self.done_keys[rk_k1]
+                            if proto.should_confirm_failure(kg1["status"], kg1.get("wall_s"), kg1.get("steal_pct") or 0.0):
+                                self.guard(t_s)
+                                res2, st2, rsn2, acc2, st_at2 = self._run_and_score_once(d, eng, chosen, timeout_s=t_s)
+                                final_st = "FLAKY" if st2 == "PASS" else st2
+                                final_rsn = f"non-deterministic: {kg1['status']} then PASS" if st2 == "PASS" else rsn2
+                                kg_row = self._emit_row(
+                                    d, eng, stage=1, role="stage1", setting=chosen, repeat=0, block=0, order=0,
+                                    res=res2, status=final_st, reason=final_rsn, started_at=st_at2, accuracy=acc2,
+                                    attempt=2, ref_info=self.refs[d["id"]][1],
+                                )
+                            else:
+                                kg_row = kg1
+                        else:
+                            kg_row = self._gate_with_confirmation(d, eng, chosen, stage=1, role="stage1", timeout_s=t_s)
+                        self.stage1_status[(eng, chosen, d["id"])] = kg_row["status"]
+                    # NEVER resurrect a KNOWN deck that failed Stage-1 Gate!
+                    if self.stage1_status.get((eng, chosen, d["id"])) != "PASS":
+                        continue
 
                 # On UNSEEN: run 1-shot independent Gate BEFORE entering ABBA (preserves deterministic CRASH/WRONG!)
                 if d["cohort"] == "UNSEEN":
@@ -1416,6 +1646,12 @@ class V02Runner:
                         and r.get("attempt", 1) == attempt and r.get("role") == "global_qualified"
                     ]
                     att_pair_ids = {r.get("pair_id") for r in att_cont_all if r.get("pair_id")}
+                    active_pid = self.active_pair_ids.get((d["id"], eng, attempt))
+                    if active_pid:
+                        att_pair_ids.add(active_pid)
+                    comp_existing = self.completed_blocks.get((d["id"], eng, attempt))
+                    if comp_existing and comp_existing.get("pair_id"):
+                        att_pair_ids.add(comp_existing["pair_id"])
                     att_pair_all = [
                         r for r in self.rows
                         if r["deck_id"] == d["id"] and r["stage"] == 2
@@ -1423,7 +1659,13 @@ class V02Runner:
                     ] if att_pair_ids else []
 
                     # 1. Any persisted non-PASS row (FLAKY, TIMEOUT, RESOURCE_LIMIT, CRASH, WRONG) is FINAL — NEVER rerun/overwrite!
-                    if any(r["status"] != "PASS" for r in (*att_cont_all, *att_pair_all)):
+                    non_pass_rows = [r for r in (*att_cont_all, *att_pair_all) if r["status"] != "PASS"]
+                    if non_pass_rows:
+                        if (d["id"], eng, attempt) not in self.completed_blocks or (d["id"], eng, attempt) in self.active_pair_ids:
+                            fail_pid = next((r.get("pair_id") for r in non_pass_rows if r.get("pair_id")), None)
+                            self.completed_blocks[(d["id"], eng, attempt)] = {"pair_id": fail_pid, "outcome": "ABORTED"}
+                            self.active_pair_ids.pop((d["id"], eng, attempt), None)
+                            self._save_state(decks)
                         break
 
                     # 2. Check finalized completed block (4 measured contestant + 4 measured anchor on same pair/VM/boot with OK or NOISY)
@@ -1453,6 +1695,8 @@ class V02Runner:
 
                     # guard_s already includes upload_margin_s=120 from timeouts_v02() -> pass upload_margin_s=0!
                     self.guard(guard_s, upload_margin_s=0)
+                    self.active_pair_ids[(d["id"], eng, attempt)] = pair_id
+                    self._save_state(decks)
                     probes = []
                     p0 = self._calib()
                     if p0 is not None:
@@ -1477,6 +1721,9 @@ class V02Runner:
                                     pair_id=pair_id, timing_status="INVALID" if rep > 0 else None,
                                     calib_probes=probes, attempt=attempt, ref_info=self.refs[d["id"]][1],
                                 )
+                                self.completed_blocks[(d["id"], eng, attempt)] = {"pair_id": pair_id, "outcome": "ABORTED"}
+                                self.active_pair_ids.pop((d["id"], eng, attempt), None)
+                                self._save_state(decks)
                                 aborted = True
                                 break
                             # Persist EVERY completed run immediately so crash never loses completed runs!
@@ -1502,6 +1749,7 @@ class V02Runner:
                             r_part["calib_after"] = probes[-1] if probes else None
                             self._persist_row(r_part)
                         self.completed_blocks[(d["id"], eng, attempt)] = {"pair_id": pair_id, "outcome": "ABORTED"}
+                        self.active_pair_ids.pop((d["id"], eng, attempt), None)
                         self._save_state(decks)
                         break
 
@@ -1528,6 +1776,7 @@ class V02Runner:
                         r_fin["calib_after"] = probes[-1] if probes else None
                         self._persist_row(r_fin)
                     self.completed_blocks[(d["id"], eng, attempt)] = {"pair_id": pair_id, "outcome": ev["timing_status"]}
+                    self.active_pair_ids.pop((d["id"], eng, attempt), None)
                     self._save_state(decks)
 
                     if ev["timing_status"] != "NOISY" or attempt == 2:
@@ -1549,11 +1798,13 @@ class V02Runner:
                     })
                     self._save_state(decks)
 
-        # Gate-only decks (600-1800s): run ONCE at frozen setting (or default for COVERAGE_ONLY), 0 repeats, run last
+        # Gate-only & Stress/Compat decks: run ONCE at frozen setting (or default fallback), 0 repeats, run last
         for d in gate_only_decks:
             a8 = self.anchor_walls_8t[d["id"]]
-            g_info = proto.timeouts_v02(a8, gate_only=True)
-            t_gate, guard_gate = g_info["timeout_s"], g_info["block_guard_s"]
+            is_gate_adm = self.admissions.get(d["id"]) == "GATE_ONLY"
+            g_info = proto.timeouts_v02(a8, gate_only=is_gate_adm)
+            t_gate = g_info["timeout_s"]
+            guard_gate = math.ceil(a8) + t_gate + 120
             for eng in contestants:
                 sel = self.selections.get(eng, {})
                 qualified = bool(sel.get("qualified"))
@@ -1578,9 +1829,103 @@ class V02Runner:
                     ref_info=self.refs[d["id"]][1],
                 )
 
+        # Page-2 untimed tight-tolerance Xyce tie-breaker ONLY for decks where Xyce's adopted slot
+        # scored waveform WRONG (zero effect on Page-1 score, selection, or dispute status).
+        self._run_xyce_tight_tiebreakers(timed_decks + gate_only_decks)
+
         # Run independent untimed Default Gate (KNOWN + UNSEEN + GATE_ONLY) AFTER primary ABBA + gate_only
         # so slow untimed default runs never consume Pair-VM budget before scored ABBA measurements finish.
         self._run_independent_default_gates(timed_decks + gate_only_decks)
+
+    def _run_xyce_tight_tiebreakers(self, active_decks):
+        """Run 1 untimed tight-tol Xyce check (reltol=3e-5, tmax/2, np1):
+        - UNIFORMLY on ALL active UNSEEN Core decks (zero selection bias -> DUAL_ORACLE_VERIFIED /
+          ORACLE_DISPUTED / SINGLE_ORACLE_NGSPICE), AND
+        - On any active KNOWN deck where Xyce's adopted slot scored waveform WRONG (-> TIGHT_XYCE_AGREES /
+          TIGHT_XYCE_DISAGREES / TIGHT_CHECK_INCONCLUSIVE).
+        Never emits into scored self.rows or alters Page-1 score/selection/dispute.
+        """
+        if "xyce" not in self.specs:
+            return
+        xsel = self.selections.get("xyce") or {}
+        x_adopted = xsel["setting"] if xsel.get("qualified") else self.default_slots["xyce"]
+        for d in active_decks:
+            did = d["id"]
+            if did in self.disputed_decks:
+                continue
+            is_unseen_core = (d.get("cohort") == "UNSEEN" and d.get("track", "core") == "core")
+            if ("xyce", "reltol-3e-5", did) in self.step0_quarantined:
+                if is_unseen_core or did in self.page2_xyce_tight_diag:
+                    self.page2_xyce_tight_diag[did] = {
+                        "verdict": "SINGLE_ORACLE_NGSPICE" if is_unseen_core else "TIGHT_CHECK_INCONCLUSIVE",
+                        "setting": "reltol-3e-5",
+                        "tmax_multiplier": 0.5,
+                        "status": "QUARANTINED_STEP0",
+                        "wall_s": None,
+                        "reason": self.step0_quarantined[("xyce", "reltol-3e-5", did)],
+                        "accuracy": {},
+                    }
+                    self._save_state()
+                continue
+            existing_td = self.page2_xyce_tight_diag.get(did)
+            if isinstance(existing_td, dict) and existing_td.get("status") != "SKIPPED":
+                continue
+            if not is_unseen_core:
+                if ("xyce", x_adopted, did) in self.step0_quarantined:
+                    continue
+                xr = [
+                    r for r in self.rows
+                    if r["deck_id"] == did and r["engine_id"] == "xyce" and r.get("setting") == x_adopted
+                ]
+                wrong_rows = [
+                    r for r in xr
+                    if r.get("status") == "WRONG" and isinstance(r.get("accuracy"), dict)
+                    and r["accuracy"].get("status") == "WRONG"
+                    and r["accuracy"].get("error_kind") != "STRUCTURAL"
+                ]
+                if not wrong_rows:
+                    continue
+            a8 = self.anchor_walls_8t[did]
+            is_gate = self.admissions.get(did) == "GATE_ONLY"
+            t_lim = min(1800, proto.timeouts_v02(a8, gate_only=is_gate)["timeout_s"])
+            try:
+                self.guard(t_lim)
+                res, st, rsn, acc, _ = self._run_and_score_once(
+                    d, "xyce", "reltol-3e-5", timeout_s=t_lim, tmax_mult=0.5,
+                )
+            except (V02Deadline, V02InfraError) as exc:
+                self.page2_xyce_tight_diag[did] = {
+                    "verdict": "SINGLE_ORACLE_NGSPICE" if is_unseen_core else "TIGHT_CHECK_INCONCLUSIVE",
+                    "setting": "reltol-3e-5",
+                    "tmax_multiplier": 0.5,
+                    "status": "SKIPPED",
+                    "wall_s": None,
+                    "reason": str(exc) or "tight-tol diagnostic skipped",
+                    "accuracy": {},
+                }
+                self._save_state()
+                continue
+            if st == "PASS":
+                verdict = "DUAL_ORACLE_VERIFIED" if is_unseen_core else "TIGHT_XYCE_AGREES"
+            elif (
+                st == "WRONG"
+                and isinstance(acc, dict)
+                and acc.get("status") == "WRONG"
+                and acc.get("error_kind") != "STRUCTURAL"
+            ):
+                verdict = "ORACLE_DISPUTED" if is_unseen_core else "TIGHT_XYCE_DISAGREES"
+            else:
+                verdict = "SINGLE_ORACLE_NGSPICE" if is_unseen_core else "TIGHT_CHECK_INCONCLUSIVE"
+            self.page2_xyce_tight_diag[did] = {
+                "verdict": verdict,
+                "setting": "reltol-3e-5",
+                "tmax_multiplier": 0.5,
+                "status": st,
+                "wall_s": res.get("wall_s"),
+                "reason": rsn,
+                "accuracy": acc,
+            }
+            self._save_state()
 
     def run(self):
         if self.verify_inputs:
@@ -1651,3 +1996,222 @@ class V02Runner:
         done_path.write_text(self.manifest_sha256 + "\n")
         self.upload_fn(done_path, self.s3_prefix)
         return self.rows
+
+
+def build_known_per_deck_diag(local_known_selection):
+    """Build flat Page-2 unranked KNOWN per-deck best setting rows from local_known_selection.json."""
+    if not isinstance(local_known_selection, dict):
+        return []
+    engines_data = local_known_selection.get("engines") or {}
+    out = []
+    for eng in sorted(engines_data):
+        edata = engines_data[eng] or {}
+        def_slot = edata.get("default_slot") or default_slot_for(eng)
+        rows = edata.get("stage1_rows") or []
+        by_deck = {}
+        for r in rows:
+            did = r.get("deck_id")
+            if did:
+                by_deck.setdefault(did, []).append(r)
+        for did in sorted(by_deck):
+            drows = by_deck[did]
+            # Final status per setting (later confirmation overrides attempt 1)
+            final_by_slot = {}
+            for r in drows:
+                final_by_slot[r.get("setting")] = r
+            passing = [
+                (s, r.get("wall_s"))
+                for s, r in final_by_slot.items()
+                if r.get("status") == "PASS" and isinstance(r.get("wall_s"), (int, float))
+            ]
+            best_slot, best_wall = (min(passing, key=lambda kv: (kv[1], kv[0])) if passing else (None, None))
+            def_row = final_by_slot.get(def_slot)
+            out.append({
+                "engine_id": eng,
+                "deck_id": did,
+                "best_slot": best_slot,
+                "best_wall_s": best_wall,
+                "default_status": def_row.get("status") if def_row else "NOT_RUN",
+            })
+    return out
+
+
+def merge_v02_run_dirs(run_dirs, *, campaign_id="v0.2", local_known_selection_path=None,
+                       require_complete=True):
+    """Deterministically merge N Pair-VM v0.2 run directories sharing one frozen ref_basis/manifest.
+
+    Returns (merged_rows, merged_state, report_markdown).
+    Fails closed on missing complete.done, manifest/ref_basis mismatch, run_id mismatch,
+    missing contestant selection, or duplicate contestant engine.
+    """
+    dirs = [Path(p) for p in run_dirs]
+    if not dirs:
+        raise ValueError("at least one run directory is required")
+    merged_rows = []
+    seen_ref_keys = set()
+    seen_contestants = set()
+    manifest_sha = None
+    ref_basis_sha = None
+    merged_state = {
+        "campaign_id": campaign_id,
+        "manifest_sha256": None,
+        "ref_basis_sha256": None,
+        "run_ids": [],
+        "admissions": {},
+        "anchor_walls_8t": {},
+        "disputed_decks": [],
+        "fd_oracle_disputed": [],
+        "selections": {},
+        "slots_by_engine": {},
+        "default_slots": {},
+        "slots_sha256": None,
+        "selection_origin": None,
+        "stage1_status": {},
+        "step0_quarantined": {},
+        "engine_highz_failed": {},
+        "completed_blocks": {},
+        "slot_metadata": {},
+        "page2_tmax_diag": [],
+        "page2_xyce_tight_diag": {},
+        "deck_cohorts": {},
+        "deck_tmax_s": {},
+        "deck_tracks": {},
+        "deck_categories": {},
+        "deck_oracle_status": {},
+        "host_spread_by_deck": {},
+    }
+    disputed_set = set()
+    fd_disp_set = set()
+    slots_shas = set()
+    origins = set()
+    anchor_medians_by_deck = {}
+    anchor_sel = None
+
+    for d in dirs:
+        st_path = d / "v02_state.json"
+        if not st_path.is_file():
+            raise ValueError(f"missing v02_state.json in {d}")
+        st = json.loads(st_path.read_bytes())
+        msha = st.get("manifest_sha256")
+        if not msha:
+            raise ValueError(f"missing manifest_sha256 in {st_path}")
+        if require_complete:
+            done_path = d / "complete.done"
+            if not done_path.is_file():
+                raise ValueError(f"incomplete VM dir (missing complete.done) in {d}")
+            done_sha = done_path.read_text().strip()
+            if done_sha != msha:
+                raise ValueError(f"complete.done manifest_sha256 mismatch in {d}: {done_sha} != {msha}")
+        rbsha = st.get("ref_basis_sha256")
+        if not isinstance(rbsha, str) or not rbsha:
+            raise ValueError(f"missing ref_basis_sha256 in {st_path}")
+        if manifest_sha is None:
+            manifest_sha = msha
+            merged_state["manifest_sha256"] = msha
+        elif msha != manifest_sha:
+            raise ValueError(f"manifest_sha256 mismatch in {d}: {msha} != {manifest_sha}")
+        if ref_basis_sha is None:
+            ref_basis_sha = rbsha
+            merged_state["ref_basis_sha256"] = rbsha
+        elif rbsha != ref_basis_sha:
+            raise ValueError(f"ref_basis_sha256 mismatch in {d}: {rbsha} != {ref_basis_sha}")
+
+        vm_run_id = st.get("run_id")
+        if not vm_run_id:
+            raise ValueError(f"missing run_id in {st_path}")
+        merged_state["run_ids"].append(vm_run_id)
+        if st.get("slots_sha256"):
+            slots_shas.add(st["slots_sha256"])
+        if st.get("selection_origin"):
+            origins.add(st["selection_origin"])
+
+        for did, adm in (st.get("admissions") or {}).items():
+            prev = merged_state["admissions"].get(did)
+            if prev is not None and prev != adm:
+                raise ValueError(f"conflicting admission for {did}: {prev} vs {adm}")
+            merged_state["admissions"][did] = adm
+        merged_state["anchor_walls_8t"].update(st.get("anchor_walls_8t") or {})
+        disputed_set.update(st.get("disputed_decks") or [])
+        fd_disp_set.update(st.get("fd_oracle_disputed") or [])
+        merged_state["deck_cohorts"].update(st.get("deck_cohorts") or {})
+        merged_state["deck_tmax_s"].update(st.get("deck_tmax_s") or {})
+        merged_state["deck_tracks"].update(st.get("deck_tracks") or {})
+        merged_state["deck_categories"].update(st.get("deck_categories") or {})
+        merged_state["deck_oracle_status"].update(st.get("deck_oracle_status") or {})
+        merged_state["slot_metadata"].update(st.get("slot_metadata") or {})
+        merged_state["step0_quarantined"].update(st.get("step0_quarantined") or {})
+        merged_state["engine_highz_failed"].update(st.get("engine_highz_failed") or {})
+        merged_state["stage1_status"].update(st.get("stage1_status") or {})
+        merged_state["completed_blocks"].update(st.get("completed_blocks") or {})
+        merged_state["page2_tmax_diag"].extend(st.get("page2_tmax_diag") or [])
+        merged_state["page2_xyce_tight_diag"].update(st.get("page2_xyce_tight_diag") or {})
+        dir_contestants = []
+        sels = st.get("selections") or {}
+        if ANCHOR_ENGINE not in sels or not isinstance(sels[ANCHOR_ENGINE], dict):
+            raise ValueError(f"missing anchor selection in {d}")
+        for eng, sel in sels.items():
+            if eng == ANCHOR_ENGINE:
+                if anchor_sel is None:
+                    anchor_sel = sel
+                    merged_state["selections"][eng] = sel
+                elif sel != anchor_sel:
+                    raise ValueError(f"conflicting anchor selection in {d}: {sel!r} != {anchor_sel!r}")
+                continue
+            if eng in seen_contestants:
+                raise ValueError(f"duplicate contestant engine {eng!r} across merged run dirs")
+            seen_contestants.add(eng)
+            dir_contestants.append(eng)
+            merged_state["selections"][eng] = sel
+        if not dir_contestants:
+            raise ValueError(f"no contestant engine selection found in {d}")
+        merged_state["slots_by_engine"].update(st.get("slots_by_engine") or {})
+        merged_state["default_slots"].update(st.get("default_slots") or {})
+
+        vm_label = vm_run_id
+        vm_anchor_walls = {}
+        for row_path in sorted(d.glob("s*.json")):
+            r = json.loads(row_path.read_bytes())
+            if r.get("manifest_sha256") != manifest_sha:
+                raise ValueError(f"row manifest_sha256 mismatch in {row_path}")
+            if r.get("run_id") != vm_run_id:
+                raise ValueError(f"row run_id mismatch in {row_path}: {r.get('run_id')!r} != {vm_run_id!r}")
+            if r.get("stage") == 0 and r.get("engine_id") == ANCHOR_ENGINE:
+                ref_k = (r.get("deck_id"), r.get("setting"), r.get("role"), r.get("attempt", 1))
+                if ref_k in seen_ref_keys:
+                    continue
+                seen_ref_keys.add(ref_k)
+            if (
+                r.get("stage") == 2 and r.get("engine_id") == ANCHOR_ENGINE
+                and r.get("repeat", 0) > 0 and r.get("status") == "PASS"
+                and r.get("timing_status") == "OK" and isinstance(r.get("wall_s"), (int, float))
+            ):
+                vm_anchor_walls.setdefault(r["deck_id"], []).append(float(r["wall_s"]))
+            merged_rows.append(r)
+        for did, ws in vm_anchor_walls.items():
+            if len(ws) >= 4:
+                anchor_medians_by_deck.setdefault(did, {})[vm_label] = statistics.median(ws)
+
+    merged_state["disputed_decks"] = sorted(disputed_set)
+    merged_state["fd_oracle_disputed"] = sorted(fd_disp_set)
+    if len(slots_shas) == 1:
+        merged_state["slots_sha256"] = next(iter(slots_shas))
+    if origins:
+        merged_state["selection_origin"] = sorted(origins)[0] if len(origins) == 1 else "; ".join(sorted(origins))
+    for did, by_vm in sorted(anchor_medians_by_deck.items()):
+        merged_state["host_spread_by_deck"][did] = proto.host_spread_warn(by_vm)
+    if local_known_selection_path is not None:
+        lks = json.loads(Path(local_known_selection_path).read_bytes())
+        merged_state["page2_known_per_deck_diag"] = build_known_per_deck_diag(lks)
+
+    md = render_v02_report_from_rows(merged_rows, merged_state, campaign_id=campaign_id)
+    spread_items = [
+        (did, info) for did, info in sorted(merged_state["host_spread_by_deck"].items())
+        if info.get("spread") is not None
+    ]
+    if spread_items:
+        md += "\n## Page 2 — Cross-VM Anchor Host Spread Diagnostic\n\n"
+        md += "| Deck | Anchor Spread Across Pair VMs | Status |\n"
+        md += "| :--- | :---: | :---: |\n"
+        for did, info in spread_items:
+            md += f"| `{did}` | `{info['spread'] * 100:.2f}%` | `{info['status']}` |\n"
+    return merged_rows, merged_state, md

@@ -188,6 +188,93 @@ class VerifyV02ControlsTests(unittest.TestCase):
         r_disp = v2.check_reference_v02("analog", ref_a, ref_b, independent_refs={"xyce": bad1, "ohmic": bad2}, vectors=["v(out)"])
         self.assertEqual(r_disp["status"], "DISPUTED_REF")
 
+    def test_measure_then_judge_persists_full_metrics_on_wrong_across_all_domains(self):
+        # 1. Analog WRONG (peak + supply charge): metrics + t_peak_s + failures[] MUST ALL be persisted!
+        t = [0.0, 1e-7, 2e-7, 3e-7, 4e-7]
+        ref_a = {"time": t, "v(out)": [0.0, 1.0, 0.5, 1.0, 0.0], "i(vdd)": [-1e-3] * 5}
+        bad_a = {"time": t, "v(out)": [0.0, 1.05, 0.5, 1.0, 0.0], "i(vdd)": [-1.1e-3] * 5}
+        ev_a = v2.score_analog_v02(ref_a, bad_a, vectors=["v(out)"], supply_vectors=["i(vdd)"])
+        self.assertEqual(ev_a["status"], "WRONG")
+        self.assertIn("v(out) peak", ev_a["failures"])
+        self.assertTrue(any("i(vdd) supply charge" in f for f in ev_a["failures"]))
+        self.assertAlmostEqual(ev_a["metrics"]["v(out)"]["peak"], 0.05, places=6)
+        self.assertAlmostEqual(ev_a["metrics"]["v(out)"]["t_peak_s"], 1e-7, places=12)
+        self.assertGreater(ev_a["metrics"]["v(out)"]["peak_pct_of_gate"], 100.0)
+        self.assertGreater(ev_a["metrics"]["_supply"]["i(vdd)"]["pct_of_gate"], 100.0)
+
+        # 2. Switching WRONG (ordered crossings + rail): metrics + crossing counts MUST be persisted!
+        ts = [0.0, 1e-9, 2e-9, 3e-9, 4e-9, 5e-9, 10e-9]
+        ref_s = {"time": ts, "v(q)": [0.0, 0.0, 1.8, 1.8, 0.0, 0.0, 0.0], "i(vdd)": [-1e-3] * len(ts)}
+        bad_s = {"time": ts, "v(q)": [0.0, 0.0, 1.7, 0.1, 1.7, 0.0, 0.0], "i(vdd)": [-1e-3] * len(ts)}
+        ev_s = v2.score_switching_v02(
+            ref_s, bad_s, vectors=["v(q)"], sample_times=[2.5e-9, 8e-9], tclk_s=10e-9, supply_vectors=["i(vdd)"]
+        )
+        self.assertEqual(ev_s["status"], "WRONG")
+        self.assertIn("v(q) ordered crossings", ev_s["failures"])
+        self.assertEqual(ev_s["metrics"]["v(q)"]["ref_edge_count"], 2)
+        self.assertEqual(ev_s["metrics"]["v(q)"]["act_edge_count"], 4)
+        self.assertFalse(ev_s["metrics"]["v(q)"]["crossings_match"])
+        self.assertIn("ref_crossings_sample", ev_s["metrics"]["v(q)"])
+        self.assertIn("_supply", ev_s["metrics"])
+
+        # 3. Oscillator WRONG (frequency): freq_err_ppm and supply charge MUST be persisted!
+        t_osc = [i * 1e-10 for i in range(4000)]
+        ref_o = {
+            "time": t_osc,
+            "v(osc)": [0.9 + 0.9 * math.sin(2.0 * math.pi * 1e8 * x) for x in t_osc],
+            "i(vdd)": [-1e-3] * len(t_osc),
+        }
+        bad_o = {
+            "time": t_osc,
+            "v(osc)": [0.9 + 0.9 * math.sin(2.0 * math.pi * 1.005e8 * x) for x in t_osc],
+            "i(vdd)": [-1e-3] * len(t_osc),
+        }
+        ev_o = v2.score_oscillator_v02(ref_o, bad_o, vectors=["v(osc)"], supply_vectors=["i(vdd)"])
+        self.assertEqual(ev_o["status"], "WRONG")
+        self.assertEqual(ev_o["error_kind"], "WAVEFORM")
+        self.assertIn("v(osc) frequency", ev_o["failures"])
+        self.assertGreater(ev_o["metrics"]["v(osc)"]["freq_err_ppm"], 4000.0)
+        self.assertIn("_supply", ev_o["metrics"])
+
+        # 4. Overflow-safe finite inputs (1e200) and structural missing-vector classification!
+        huge_a = {"time": t, "v(out)": [0.0, 1e200, 0.5, 1.0, 0.0]}
+        ev_huge = v2.score_analog_v02(ref_a, huge_a, vectors=["v(out)"])
+        self.assertEqual(ev_huge["status"], "WRONG")
+        self.assertEqual(ev_huge["error_kind"], "WAVEFORM")
+        import json
+        json.dumps(ev_huge, allow_nan=False)  # MUST serialize strictly without NaN/Inf!
+
+        part_a = {"time": t, "v(out)": [0.0, 1.0, 0.5, 1.0, 0.0]}
+        ev_miss = v2.score_analog_v02(
+            {"time": t, "v(out)": [0.0, 1.0, 0.5, 1.0, 0.0], "v(other)": [0.0] * 5},
+            part_a,
+            vectors=["v(out)", "v(other)"],
+        )
+        self.assertEqual(ev_miss["status"], "WRONG")
+        self.assertEqual(ev_miss["error_kind"], "STRUCTURAL")
+        self.assertIn("v(out)", ev_miss["metrics"])
+        self.assertTrue(ev_miss["metrics"]["v(other)"]["missing"])
+
+        # 5. Missing supply vector MUST classify as STRUCTURAL (never WAVEFORM -> false ORACLE_DISPUTED)!
+        ev_miss_sup = v2.score_analog_v02(
+            {"time": t, "v(out)": [0.0, 1.0, 0.5, 1.0, 0.0], "i(vdd)": [-1e-3] * 5},
+            part_a,
+            vectors=["v(out)"],
+            supply_vectors=["i(vdd)"],
+        )
+        self.assertEqual(ev_miss_sup["status"], "WRONG")
+        self.assertEqual(ev_miss_sup["error_kind"], "STRUCTURAL")
+        self.assertIn("missing supply vector i(vdd)", ev_miss_sup["reason"])
+        self.assertTrue(ev_miss_sup["metrics"]["_supply"]["i(vdd)"]["missing"])
+        # Even when oscillator has insufficient cycles (first_rises is None), missing supply vector is STRUCTURAL!
+        ev_osc_sup = v2.score_oscillator_v02(
+            ref_o, {"time": t_osc, "v(osc)": [0.9] * len(t_osc)},
+            vectors=["v(osc)"], supply_vectors=["i(vdd)"],
+        )
+        self.assertEqual(ev_osc_sup["status"], "WRONG")
+        self.assertEqual(ev_osc_sup["error_kind"], "STRUCTURAL")
+        self.assertIn("missing supply vector i(vdd)", ev_osc_sup["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

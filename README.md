@@ -4,7 +4,7 @@ The Zams author maintains this benchmark with AI assistance and uses public rele
 
 > Reproducible end-to-end wall-clock and accuracy benchmarks for open-source SPICE simulators on real OpenPDK circuits.
 
-The [roadmap](ROADMAP.md) covers the official scoreboard, licensing policy and release milestones through v0.3.
+The [roadmap](ROADMAP.md) covers the official scoreboard, licensing policy and release milestones through v0.3. See [docs/COMPATIBILITY_NOTES.md](docs/COMPATIBILITY_NOTES.md) for unmodified SKY130A PDK compatibility notes and pre-freeze methodology disclosures.
 
 ## Scope: Open-Source Simulators Only
 

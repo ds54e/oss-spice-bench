@@ -253,6 +253,7 @@ def validate_manifest(m, *, protocol="v0.1"):
     require(cohort_repositories(a).isdisjoint(cohort_repositories(b)), "cohort repository overlap")
     for d in a+b:
         require(d["domain"] in SCORERS and re.fullmatch(r"[a-zA-Z0-9_-]+", d["id"]), "deck metadata")
+        require(d.get("track", "core") in ("core", "stress_compat"), f"{d['id']}: invalid deck track")
         require(d.get("temperature_c", 27) == 27, "undeclared temperature")
         if d["recipe"] is None:
             pending.append(d["id"]+" recipe")

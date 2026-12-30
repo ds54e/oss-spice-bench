@@ -87,17 +87,37 @@ def union_timestamps(t_ref, t_actual, start_s=0.0, end_s=None):
     return sorted(pts)
 
 
+def _sanitize_finite(obj):
+    """Recursively replace any non-finite float (NaN/Inf) with None so strict JSON serialization never fails."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_finite(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_finite(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [_sanitize_finite(v) for v in obj]
+    return obj
+
+
 def piecewise_linear_l2_rmse(u, a, b):
-    """Exact time-weighted L2 integral RMSE between piecewise-linear signals on union grid u."""
+    """Exact time-weighted L2 integral RMSE between piecewise-linear signals on union grid u (overflow-safe)."""
     span = u[-1] - u[0]
     v1._check(span > 0 and len(u) == len(a) == len(b) >= 2, "invalid union grid")
+    diffs = [x - y for x, y in zip(a, b)]
+    scale = max((abs(e) for e in diffs), default=0.0)
+    if scale == 0.0:
+        return 0.0
+    if not math.isfinite(scale):
+        return math.inf
+    inv = 1.0 / scale
     sq_int = 0.0
     for i in range(len(u) - 1):
         dt = u[i + 1] - u[i]
-        e0 = a[i] - b[i]
-        e1 = a[i + 1] - b[i + 1]
+        e0 = diffs[i] * inv
+        e1 = diffs[i + 1] * inv
         sq_int += (dt / 3.0) * (e0 * e0 + e0 * e1 + e1 * e1)
-    return math.sqrt(max(0.0, sq_int) / span)
+    return scale * math.sqrt(max(0.0, sq_int) / span)
 
 
 def piecewise_linear_integral(u, y):
@@ -119,13 +139,79 @@ def piecewise_linear_abs_integral(u, y):
     return total
 
 
+def _scorer_v02(fn):
+    """Measure-then-judge v0.2 scorer: ALWAYS computes and persists continuous finite metrics on PASS and WRONG."""
+    def score(ref, actual, vectors=None, fraction=1.0, final_time_s=None, **opts):
+        try:
+            v1._valid(ref)
+            v1._valid(actual)
+            if vectors is None:
+                vectors = [name for name in ref if name != "time"]
+            if not vectors:
+                return {"status": "WRONG", "error_kind": "STRUCTURAL", "reason": "missing vector", "metrics": {}}
+            if not opts.get("dc"):
+                end = v1._times(ref)[-1] if final_time_s is None else final_time_s
+                for p in (ref, actual):
+                    v1._check(math.isclose(v1._times(p)[-1], end, rel_tol=1e-12), "wrong final time")
+            missing = [v for v in vectors if v not in ref or v not in actual]
+            present = [v for v in vectors if v in ref and v in actual]
+            if missing and not present:
+                return {
+                    "status": "WRONG",
+                    "error_kind": "STRUCTURAL",
+                    "reason": "missing vector: " + ", ".join(missing),
+                    "failures": [f"missing vector {v}" for v in missing],
+                    "metrics": {},
+                }
+            metrics, failures = fn(ref, actual, present, fraction, **opts)
+            opt_supply = list(opts.get("supply_vectors") or ())
+            missing_supply = [s for s in opt_supply if s not in ref or s not in actual]
+            for s in missing_supply:
+                metrics.setdefault("_supply", {}).setdefault(
+                    s, {"charge_err_c": None, "pct_of_gate": None, "missing": True}
+                )
+            if missing or missing_supply:
+                struct_failures = [f"missing vector {v}" for v in missing] + [
+                    f"missing supply vector {s}" for s in missing_supply
+                ]
+                other_failures = [f for f in failures if not f.startswith("missing supply vector ")]
+                all_failures = struct_failures + other_failures
+                for v in missing:
+                    metrics[v] = {"missing": True}
+                return {
+                    "status": "WRONG",
+                    "error_kind": "STRUCTURAL",
+                    "reason": all_failures[0],
+                    "failures": all_failures,
+                    "metrics": _sanitize_finite(metrics),
+                }
+            if failures:
+                return {
+                    "status": "WRONG",
+                    "error_kind": "WAVEFORM",
+                    "reason": failures[0],
+                    "failures": failures,
+                    "metrics": _sanitize_finite(metrics),
+                }
+            return {"status": "PASS", "metrics": _sanitize_finite(metrics)}
+        except (ValueError, KeyError, ArithmeticError, TypeError, IndexError, AttributeError) as exc:
+            return {
+                "status": "WRONG",
+                "error_kind": "STRUCTURAL",
+                "reason": str(exc) or "bad trajectory",
+                "metrics": {},
+            }
+    return score
+
+
 def score_supply_charge(ref, actual, supply_vectors, fraction=1.0, *, start_s=0.0, end_s=None,
                         windows=None, ref_span=None, act_span=None,
-                        ref_windows=None, act_windows=None):
+                        ref_windows=None, act_windows=None, failures=None):
     """Signed time-weighted charge conservation over full span AND sub-windows.
 
-    If ref_windows and act_windows are supplied (e.g., cycle-aligned 5-cycle oscillator sub-windows),
-    integrates each waveform over its own exact cycle boundaries; otherwise splits span into n_win windows.
+    If `failures` list is provided, appends all failing window reasons without short-circuiting so
+    continuous charge metrics are always preserved (measure-then-judge). If `failures` is None
+    (standalone call), raises ValueError on first failure for backward compatibility.
     """
     g = ACCURACY_GATES_V02["supply_charge"]
     n_win = g["windows"] if windows is None else windows
@@ -147,11 +233,17 @@ def score_supply_charge(ref, actual, supply_vectors, fraction=1.0, *, start_s=0.
         r_bounds.extend((r0 + i * r_step, r0 + (i + 1) * r_step) for i in range(n_win))
         a_bounds.extend((a0 + i * a_step, a0 + (i + 1) * a_step) for i in range(n_win))
 
+    local_failures = []
     metrics = {}
     for name in supply_vectors:
-        v1._check(name in ref and name in actual, f"missing supply vector {name}")
+        if name not in ref or name not in actual:
+            local_failures.append(f"missing supply vector {name}")
+            metrics[name] = {"charge_err_c": None, "pct_of_gate": None, "missing": True}
+            continue
         worst_err = 0.0
         worst_pct = 0.0
+        worst_lim = 0.0
+        worst_win = [r0, r1]
         for (rw0, rw1), (aw0, aw1) in zip(r_bounds, a_bounds):
             ur = union_timestamps(t_ref, t_ref, start_s=rw0, end_s=rw1)
             ua = union_timestamps(t_act, t_act, start_s=aw0, end_s=aw1)
@@ -162,20 +254,33 @@ def score_supply_charge(ref, actual, supply_vectors, fraction=1.0, *, start_s=0.
             dq = abs(q_act_signed - q_ref_signed)
             q_ref_abs = piecewise_linear_abs_integral(ur, ir)
             limit = fraction * max(g["charge_relative"] * q_ref_abs, g["current_floor_a"] * (rw1 - rw0))
-            v1._check(v1._within(dq, limit), f"{name} supply charge [{rw0:.3e},{rw1:.3e}]")
+            if not v1._within(dq, limit):
+                local_failures.append(f"{name} supply charge [{rw0:.3e},{rw1:.3e}]")
             pct = 100.0 * dq / limit if limit > 0 else 0.0
             if pct >= worst_pct:
                 worst_pct = pct
                 worst_err = dq
-        metrics[name] = {"charge_err_c": worst_err, "pct_of_gate": worst_pct}
+                worst_lim = limit
+                worst_win = [rw0, rw1]
+        metrics[name] = {
+            "charge_err_c": worst_err,
+            "charge_limit_c": worst_lim,
+            "pct_of_gate": worst_pct,
+            "worst_window_s": worst_win,
+        }
+    if failures is not None:
+        failures.extend(local_failures)
+    elif local_failures:
+        raise ValueError(local_failures[0])
     return metrics
 
 
-@v1._scorer
+@_scorer_v02
 def score_analog_v02(ref, actual, vectors, fraction, *, start_s=0.0, dc=False, currents=(),
                      sweep=None, supply_vectors=(), windows=None):
     g = ACCURACY_GATES_V02["analog"]
     metrics = {}
+    failures = []
     if dc:
         if sweep:
             v1._check(
@@ -189,10 +294,11 @@ def score_analog_v02(ref, actual, vectors, fraction, *, start_s=0.0, dc=False, c
             current = name in currents or name.lower().startswith("i(")
             limits = [(g["dc_a"] + g["dc_relative"] * abs(x)) if current else g["dc_v"] for x in a]
             errors = [abs(x - y) for x, y in zip(a, b)]
-            v1._check(all(v1._within(e, fraction * lim) for e, lim in zip(errors, limits)), name + " DC")
+            if not all(v1._within(e, fraction * lim) for e, lim in zip(errors, limits)):
+                failures.append(name + " DC")
             worst_pct = max((100.0 * e / (fraction * lim) for e, lim in zip(errors, limits) if lim > 0), default=0.0)
             metrics[name] = {"dc_max": max(errors), "pct_of_gate": worst_pct}
-        return metrics
+        return metrics, failures
 
     t_ref = v1._times(ref)
     t_act = v1._times(actual)
@@ -205,23 +311,36 @@ def score_analog_v02(ref, actual, vectors, fraction, *, start_s=0.0, dc=False, c
         b = v1.interpolate(t_act, actual[name], u)
         swing = max(a) - min(a)
         rmse = piecewise_linear_l2_rmse(u, a, b)
-        peak = max(abs(x - y) for x, y in zip(a, b))
+        peak = -1.0
+        t_peak_s = u[0]
+        for ti, xi, yi in zip(u, a, b):
+            err = abs(xi - yi)
+            if err > peak:
+                peak = err
+                t_peak_s = ti
         rmse_lim = fraction * max(g["rmse_v"], g["rmse_swing"] * swing)
         peak_lim = fraction * max(g["peak_v"], g["peak_swing"] * swing)
-        v1._check(v1._within(rmse, rmse_lim), name + " RMSE")
-        v1._check(v1._within(peak, peak_lim), name + " peak")
+        if not v1._within(rmse, rmse_lim):
+            failures.append(name + " RMSE")
+        if not v1._within(peak, peak_lim):
+            failures.append(name + " peak")
         metrics[name] = {
             "rmse": rmse,
             "peak": peak,
+            "t_peak_s": t_peak_s,
+            "swing": swing,
+            "rmse_limit": rmse_lim,
+            "peak_limit": peak_lim,
             "rmse_pct_of_gate": 100.0 * rmse / rmse_lim if rmse_lim > 0 else 0.0,
             "peak_pct_of_gate": 100.0 * peak / peak_lim if peak_lim > 0 else 0.0,
             "observed_max_dt_s": max_dt,
         }
     if supply_vectors:
         metrics["_supply"] = score_supply_charge(
-            ref, actual, supply_vectors, fraction=fraction, start_s=start_s, end_s=end_s, windows=windows
+            ref, actual, supply_vectors, fraction=fraction, start_s=start_s, end_s=end_s,
+            windows=windows, failures=failures,
         )
-    return metrics
+    return metrics, failures
 
 
 def _segment_extremum(t, y, t0, t1, *, want_high):
@@ -231,7 +350,7 @@ def _segment_extremum(t, y, t0, t1, *, want_high):
     return max(vals) if want_high else min(vals)
 
 
-@v1._scorer
+@_scorer_v02
 def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s, vdd=1.8,
                         codes=(), supply_vectors=(), windows=None):
     v1._check(sample_times and tclk_s > 0 and vdd > 0, "invalid clock or samples")
@@ -241,6 +360,7 @@ def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s,
     inter_lim = fraction * max(g["inter_crossing_rail_v"], g["inter_crossing_rail_fraction"] * vdd)
     max_dt = observed_max_dt(actual)
     metrics = {}
+    failures = []
 
     for name in vectors:
         ref_vals = v1.interpolate(ref["time"], ref[name], sample_times)
@@ -248,59 +368,95 @@ def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s,
         if name in codes:
             ref_int = [round(x) for x in ref_vals]
             act_int = [round(x) for x in act_vals]
-            v1._check(all(abs(x - n) <= 1e-3 for x, n in zip(ref_vals, ref_int)), name + " noninteger ref codes")
-            v1._check(all(abs(x - n) <= 1e-3 for x, n in zip(act_vals, act_int)), name + " noninteger codes")
-            v1._check(ref_int == act_int, name + " bits/codes")
-            metrics[name] = {"edges": 0, "edge_error_s": 0.0, "rail_error_v": 0.0, "observed_max_dt_s": max_dt}
+            if not all(abs(x - n) <= 1e-3 for x, n in zip(ref_vals, ref_int)):
+                failures.append(name + " noninteger ref codes")
+            if not all(abs(x - n) <= 1e-3 for x, n in zip(act_vals, act_int)):
+                failures.append(name + " noninteger codes")
+            if ref_int != act_int:
+                failures.append(name + " bits/codes")
+            metrics[name] = {
+                "edges": 0, "edge_error_s": 0.0, "rail_error_v": 0.0,
+                "bits_match": ref_int == act_int, "observed_max_dt_s": max_dt,
+            }
             continue
 
         ref_bits = [x >= vdd / 2.0 for x in ref_vals]
         act_bits = [x >= vdd / 2.0 for x in act_vals]
-        v1._check(ref_bits == act_bits, name + " bits/codes")
+        bits_match = (ref_bits == act_bits)
+        if not bits_match:
+            failures.append(name + " bits/codes")
 
         # Hardened v0.2: settled sample-point rail accuracy
         rail_err = max(abs(x - y) for x, y in zip(ref_vals, act_vals))
-        v1._check(v1._within(rail_err, rail_lim), name + " rail level")
+        if not v1._within(rail_err, rail_lim):
+            failures.append(name + " rail level")
 
         edges_ref = v1.crossings(ref["time"], ref[name], vdd / 2.0)
         edges_act = v1.crossings(actual["time"], actual[name], vdd / 2.0)
-        v1._check([d for d, _ in edges_ref] == [d for d, _ in edges_act], name + " ordered crossings")
-        edge_err = max((abs(x - y) for (_, x), (_, y) in zip(edges_ref, edges_act)), default=0.0)
-        v1._check(v1._within(edge_err, edge_lim), name + " edge timing")
+        crossings_match = ([d for d, _ in edges_ref] == [d for d, _ in edges_act])
+        edge_err = None
+        edge_pct = None
+        inter_err = None
+        inter_pct = None
+        if not crossings_match:
+            failures.append(name + " ordered crossings")
+        else:
+            edge_err = max((abs(x - y) for (_, x), (_, y) in zip(edges_ref, edges_act)), default=0.0)
+            edge_pct = 100.0 * edge_err / edge_lim if edge_lim > 0 else 0.0
+            if not v1._within(edge_err, edge_lim):
+                failures.append(name + " edge timing")
 
-        # Hardened v0.2: inter-crossing rail reach (catches damped/runt lobes between consecutive crossings)
-        inter_err = 0.0
-        for idx in range(len(edges_ref) - 1):
-            d_i, rt0 = edges_ref[idx]
-            _, rt1 = edges_ref[idx + 1]
-            _, at0 = edges_act[idx]
-            _, at1 = edges_act[idx + 1]
-            want_high = (d_i == 1)
-            r_ext = _segment_extremum(ref["time"], ref[name], rt0, rt1, want_high=want_high)
-            a_ext = _segment_extremum(actual["time"], actual[name], at0, at1, want_high=want_high)
-            shortfall = (r_ext - a_ext) if want_high else (a_ext - r_ext)
-            if shortfall > inter_err:
-                inter_err = shortfall
-            v1._check(v1._within(max(0.0, shortfall), inter_lim), name + " inter-crossing rail reach")
+            # Hardened v0.2: inter-crossing rail reach (catches damped/runt lobes between consecutive crossings)
+            inter_err = 0.0
+            inter_failed = False
+            for idx in range(len(edges_ref) - 1):
+                d_i, rt0 = edges_ref[idx]
+                _, rt1 = edges_ref[idx + 1]
+                _, at0 = edges_act[idx]
+                _, at1 = edges_act[idx + 1]
+                want_high = (d_i == 1)
+                r_ext = _segment_extremum(ref["time"], ref[name], rt0, rt1, want_high=want_high)
+                a_ext = _segment_extremum(actual["time"], actual[name], at0, at1, want_high=want_high)
+                shortfall = (r_ext - a_ext) if want_high else (a_ext - r_ext)
+                if shortfall > inter_err:
+                    inter_err = shortfall
+                if not v1._within(max(0.0, shortfall), inter_lim):
+                    inter_failed = True
+            inter_pct = 100.0 * max(0.0, inter_err) / inter_lim if inter_lim > 0 else 0.0
+            if inter_failed:
+                failures.append(name + " inter-crossing rail reach")
 
-        metrics[name] = {
+        entry = {
             "edges": len(edges_ref),
+            "ref_edge_count": len(edges_ref),
+            "act_edge_count": len(edges_act),
+            "bits_match": bits_match,
+            "crossings_match": crossings_match,
             "edge_error_s": edge_err,
-            "edge_pct_of_gate": 100.0 * edge_err / edge_lim if edge_lim > 0 else 0.0,
+            "edge_limit_s": edge_lim,
+            "edge_pct_of_gate": edge_pct,
             "rail_error_v": rail_err,
+            "rail_limit_v": rail_lim,
             "rail_pct_of_gate": 100.0 * rail_err / rail_lim if rail_lim > 0 else 0.0,
             "inter_crossing_shortfall_v": inter_err,
+            "inter_crossing_limit_v": inter_lim,
+            "inter_crossing_pct_of_gate": inter_pct,
             "observed_max_dt_s": max_dt,
         }
+        if not crossings_match:
+            entry["ref_crossings_sample"] = [[d, t] for d, t in edges_ref[:12]]
+            entry["act_crossings_sample"] = [[d, t] for d, t in edges_act[:12]]
+        metrics[name] = entry
     if supply_vectors:
         metrics["_supply"] = score_supply_charge(
-            ref, actual, supply_vectors, fraction=fraction, start_s=0.0, end_s=ref["time"][-1], windows=windows
+            ref, actual, supply_vectors, fraction=fraction, start_s=0.0, end_s=ref["time"][-1],
+            windows=windows, failures=failures,
         )
-    return metrics
+    return metrics, failures
 
 
 def _exact_rms_amplitude(t, y, start, end):
-    """Exact time-weighted piecewise-linear sinusoid-equivalent peak-to-peak amplitude."""
+    """Exact time-weighted piecewise-linear sinusoid-equivalent peak-to-peak amplitude (overflow-safe)."""
     dur = end - start
     v1._check(dur > 0, "invalid oscillation duration")
     lo, hi = bisect_right(t, start), bisect_left(t, end)
@@ -308,15 +464,19 @@ def _exact_rms_amplitude(t, y, start, end):
     times = [start, *t[lo:hi], end]
     values = [first, *y[lo:hi], last]
     mean = piecewise_linear_integral(times, values) / dur
+    centered = [v - mean for v in values]
+    scale = max((abs(c) for c in centered), default=0.0)
+    v1._check(scale > 0 and math.isfinite(scale), "invalid oscillation variance")
+    inv = 1.0 / scale
     sq_int = 0.0
     for i in range(len(times) - 1):
         dt = times[i + 1] - times[i]
-        d0 = values[i] - mean
-        d1 = values[i + 1] - mean
+        d0 = centered[i] * inv
+        d1 = centered[i + 1] * inv
         sq_int += (dt / 3.0) * (d0 * d0 + d0 * d1 + d1 * d1)
-    var = sq_int / dur
-    v1._check(var > 0 and math.isfinite(var), "invalid oscillation variance")
-    return 2.0 * math.sqrt(2.0) * math.sqrt(var)
+    var_norm = sq_int / dur
+    v1._check(var_norm > 0 and math.isfinite(var_norm), "invalid oscillation variance")
+    return 2.0 * math.sqrt(2.0) * scale * math.sqrt(var_norm)
 
 
 def _cycles_v02(plot, name, vdd, settle):
@@ -342,34 +502,51 @@ def _cycles_v02(plot, name, vdd, settle):
     return n / (end - start), amplitude, 100.0 * high / (end - start), spread_pct, rises_after_discard[:n + 1]
 
 
-@v1._scorer
+@_scorer_v02
 def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time_s=None,
                          supply_vectors=(), windows=None):
     g = ACCURACY_GATES_V02["oscillator"]
     max_dt = observed_max_dt(actual)
     metrics = {}
+    failures = []
     first_rises = None
     for name in vectors:
         f, a, d, sp, ref_rises = _cycles_v02(ref, name, vdd, settle_time_s)
-        f2, a2, d2, sp2, act_rises = _cycles_v02(actual, name, vdd, settle_time_s)
+        try:
+            f2, a2, d2, sp2, act_rises = _cycles_v02(actual, name, vdd, settle_time_s)
+        except ValueError as exc:
+            failures.append(f"{name} {exc}")
+            metrics[name] = {"ref_frequency_hz": f, "error": str(exc), "observed_max_dt_s": max_dt}
+            continue
         if first_rises is None:
             first_rises = (ref_rises, act_rises)
         f_lim = fraction * f * g["frequency_relative"]
         a_lim = fraction * a * g["amplitude_relative"]
         d_lim = fraction * g["duty_percentage_points"]
         sp_lim = fraction * g["period_spread_pp"]
-        v1._check(a > 0 and v1._within(abs(f2 - f), f_lim), name + " frequency")
-        v1._check(v1._within(abs(a2 - a), a_lim), name + " amplitude")
-        v1._check(v1._within(abs(d2 - d), d_lim), name + " duty")
+        if not (a > 0 and v1._within(abs(f2 - f), f_lim)):
+            failures.append(name + " frequency")
+        if not v1._within(abs(a2 - a), a_lim):
+            failures.append(name + " amplitude")
+        if not v1._within(abs(d2 - d), d_lim):
+            failures.append(name + " duty")
         # Both ref and candidate MUST individually satisfy absolute settled-period stability AND delta
-        v1._check(v1._within(sp, g["period_spread_pp"]), name + " unstable reference period spread")
-        v1._check(v1._within(sp2, g["period_spread_pp"]), name + " unstable period spread")
-        v1._check(v1._within(abs(sp2 - sp), sp_lim), name + " period spread delta")
+        if not v1._within(sp, g["period_spread_pp"]):
+            failures.append(name + " unstable reference period spread")
+        if not v1._within(sp2, g["period_spread_pp"]):
+            failures.append(name + " unstable period spread")
+        if not v1._within(abs(sp2 - sp), sp_lim):
+            failures.append(name + " period spread delta")
         metrics[name] = dict(
             frequency_hz=f2,
+            ref_frequency_hz=f,
+            freq_err_ppm=1e6 * abs(f2 - f) / f if f > 0 else 0.0,
             amplitude_v=a2,
+            ref_amplitude_v=a,
             duty_pct=d2,
+            ref_duty_pct=d,
             period_spread_pct=sp2,
+            ref_period_spread_pct=sp,
             freq_pct_of_gate=100.0 * abs(f2 - f) / f_lim if f_lim > 0 else 0.0,
             amp_pct_of_gate=100.0 * abs(a2 - a) / a_lim if a_lim > 0 else 0.0,
             duty_pct_of_gate=100.0 * abs(d2 - d) / d_lim if d_lim > 0 else 0.0,
@@ -386,9 +563,9 @@ def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time
         metrics["_supply"] = score_supply_charge(
             ref, actual, supply_vectors, fraction=fraction,
             ref_span=(rr[0], rr[-1]), act_span=(ra[0], ra[-1]),
-            ref_windows=r_wins, act_windows=a_wins, windows=n_w,
+            ref_windows=r_wins, act_windows=a_wins, windows=n_w, failures=failures,
         )
-    return metrics
+    return metrics, failures
 
 
 SCORERS_V02 = dict(
