@@ -11,8 +11,11 @@ from test_fetch import fixture
 
 
 def row(deck="d", sim="ngspice", status="PASS", wall=1., setting="default", cohort="KNOWN", **kw):
-    return dict(deck_id=deck, simulator=sim, status=status, wall_s=wall, setting=setting,
-                cohort=cohort, **kw)
+    base = dict(schema_version="bench.result/2", deck_id=deck, simulator=sim, status=status,
+                wall_s=wall, setting=setting, cohort=cohort,
+                instance={"id": "vm-test", "boot_id": "boot-test"}, pair_id="pair-test")
+    base.update(kw)
+    return base
 
 
 class Adapters(unittest.TestCase):
@@ -275,10 +278,10 @@ class Protocol(unittest.TestCase):
         self.assertEqual(b._summary(rows), ("TIMEOUT", 1200))
 
     def test_unpaired_and_partial(self):
-        rows = [row(instance={"id": "a"}), row(sim="zams", instance={"id": "b"})]
+        rows = [row(instance={"id": "a", "boot_id": "b1"}), row(sim="zams", instance={"id": "b", "boot_id": "b1"})]
         with self.assertRaises(ValueError):
             b.render_report_markdown(rows)
-        rows[0].update(instance={"id": "b"}, reference={"measured_repeats": 3}, repeat=1)
+        rows[0].update(instance={"id": "b", "boot_id": "b1"}, reference={"measured_repeats": 3}, repeat=1)
         self.assertIn("INCOMPLETE", b.render_report_markdown(rows))
 
 
@@ -336,9 +339,11 @@ class Integration(unittest.TestCase):
                         required = set(schema["required"])
                         if r["simulator"] == "ngspice":
                             required.add("source_sha256")
-                        self.assertEqual(required, set(r))
+                        self.assertTrue(required.issubset(set(r)))
                         self.assertLessEqual(set(r), schema["properties"].keys())
                         self.assertIn(r["status"], schema["properties"]["status"]["enum"])
+                        self.assertTrue(r["instance"].get("boot_id"))
+                        self.assertTrue(r.get("pair_id"))
 
     def test_campaign(self):
         m = fixture()
@@ -365,7 +370,8 @@ class Integration(unittest.TestCase):
                              solve_s=10, argv=[sim], started_at="2026-01-01T00:00:00Z",
                              solver="klu", memory_peak_bytes=2, maxrss_bytes=1), plot)
 
-            with patch("bench.calibrate", return_value=probe), patch("bench.version_info", return_value=meta), \
+            with patch("bench.assert_swap_zero"), patch("bench.calibrate", return_value=probe), \
+                    patch("bench.version_info", return_value=meta), \
                     patch("bench.fetch.verify_staged"), patch("bench.run_parity") as parity, \
                     patch("bench.run_analysis", side_effect=process):
                 runner = b.Runner(args, m)
@@ -422,7 +428,7 @@ class Integration(unittest.TestCase):
                 attempt.mkdir()
                 for sim in b.SIMS:
                     r = row(sim=sim, stage=2, threads=8, manifest_sha256="a"*64,
-                            instance={"id": str(index)})
+                            instance={"id": str(index), "boot_id": f"b-{index}"})
                     (attempt/(sim+".json")).write_text(json.dumps(r))
             (root/"vm-2"/"d-8.done").write_text("a"*64)
             rows = b.report_rows(root)
@@ -448,7 +454,8 @@ class Integration(unittest.TestCase):
                 (attempt/f"d-1-{role}.done").write_text("a"*64)
                 for sim in b.SIMS:
                     r = row("d", sim, stage=2, role=role, threads=1, manifest_sha256="a"*64,
-                            instance={"id": str(index)}, reference={"split_track": True})
+                            instance={"id": str(index), "boot_id": f"b-{index}"},
+                            reference={"split_track": True})
                     (attempt/(sim+".json")).write_text(json.dumps(r))
             self.assertEqual(len(b.report_rows(root)), 2)
             rerun = b.report_rows(root, rerun=True)

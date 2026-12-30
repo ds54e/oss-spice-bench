@@ -34,6 +34,7 @@ class Campaign(unittest.TestCase):
             "zams": dict(version="0.61.0", binary_sha256="b"*64, osdi_sha256="c"*64),
         }
         self.probe = dict(pointer_chase_ns=1, stream_triad_gbs=1, quick=False)
+        self.mock("bench.assert_swap_zero")
         self.mock("bench.calibrate", return_value=self.probe)
         self.mock("bench.fetch.verify_staged")
         self.mock("bench.version_info", side_effect=lambda sim, directory: self.meta[sim].copy())

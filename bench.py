@@ -37,6 +37,89 @@ DIAGNOSTIC_RELTOL = "3e-5"
 SCORED_TIMEOUT = {1: 1800, 4: 1200, 8: 1200}
 DEFAULT_MEMORY = 24 * 1024**3
 DEFAULT_BUDGET_S = 21600
+ADAPTER_VERSION = "v0.1.1-builtin"
+BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+
+
+def _valid_id(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def read_boot_id(path=BOOT_ID_PATH):
+    value = Path(path).read_text().strip()
+    if not _valid_id(value):
+        raise RuntimeError("empty kernel boot_id")
+    return value
+
+
+def assert_swap_zero(meminfo="/proc/meminfo"):
+    for line in Path(meminfo).read_text().splitlines():
+        if line.startswith("SwapTotal:"):
+            kib = int(line.split()[1])
+            if kib != 0:
+                raise RuntimeError(f"SwapTotal must be 0, found {kib} kB")
+            return
+    raise RuntimeError("SwapTotal missing from /proc/meminfo")
+
+
+def ref_cache_key(deck_sha256, pdk_commit, ngspice_sha256, tmax_s, stop_s, *, model_sha256=""):
+    payload = "|".join([
+        deck_sha256, pdk_commit, ngspice_sha256, model_sha256,
+        verify.REF_A, verify.REF_B, repr(tmax_s), repr(stop_s),
+    ])
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def check_paired_group(group, *, allow_legacy_v01=False):
+    """Fail closed on null/mismatched instance.id, boot_id, or pair_id.
+
+    Returns True if strict v0.1.1+ pairing (boot_id + pair_id) is verified (timing ratios allowed),
+    or False if legacy bench.result/1 rows are present (status-only unless allow_legacy_v01=True).
+    """
+    if not group:
+        return True
+    inst_ids = set()
+    for r in group:
+        inst = r.get("instance")
+        iid = inst.get("id") if isinstance(inst, dict) else None
+        if not _valid_id(iid):
+            raise ValueError("unpaired hosts: missing or null instance.id")
+        inst_ids.add(iid)
+    if len(inst_ids) > 1:
+        raise ValueError("unpaired hosts")
+
+    versions = {r.get("schema_version", "bench.result/1") for r in group}
+    if len(versions) > 1:
+        raise ValueError("unpaired hosts: mixed schema_version in paired group")
+    schema_v = next(iter(versions))
+
+    has_v2_fields = any(
+        (isinstance(r.get("instance"), dict) and "boot_id" in r["instance"])
+        or "pair_id" in r
+        or "campaign_mode" in r
+        for r in group
+    )
+    if schema_v == "bench.result/2" or has_v2_fields:
+        boot_ids = set()
+        for r in group:
+            bid = r.get("instance", {}).get("boot_id")
+            if not _valid_id(bid):
+                raise ValueError("unpaired hosts: missing or null boot_id")
+            boot_ids.add(bid)
+        if len(boot_ids) > 1:
+            raise ValueError("unpaired hosts: mismatched boot_id")
+
+        pair_ids = set()
+        for r in group:
+            pid = r.get("pair_id")
+            if not _valid_id(pid):
+                raise ValueError("unpaired hosts: missing or null pair_id")
+            pair_ids.add(pid)
+        if len(pair_ids) > 1:
+            raise ValueError("unpaired hosts: mismatched pair_id")
+        return True
+
+    return bool(allow_legacy_v01)
 
 
 def memory_bytes(value):
@@ -97,7 +180,7 @@ def wait_for_exit(fd, pid, start, timeout, sample_threads):
 
 
 def build_zams_command(deck, raw, threads, *, subcommand="sim", preset=None,
-                       role="default", home=None, diagnostic=False, osdi=OSDI):
+                       role="default", home=None, diagnostic=False, osdi=OSDI, binary="zams"):
     check_threads(threads)
     if subcommand not in ("sim", "dc", "ac", "op"):
         raise ValueError("unknown Zams subcommand")
@@ -105,7 +188,7 @@ def build_zams_command(deck, raw, threads, *, subcommand="sim", preset=None,
         raise ValueError("invalid preset for role")
     if home is not None and any(Path(home).iterdir()):
         raise ValueError("Zams requires empty HOME")
-    argv = ["zams", subcommand, "--netlist", str(deck), "--threads", str(threads),
+    argv = [str(binary), subcommand, "--netlist", str(deck), "--threads", str(threads),
             "--osdi", str(osdi), "--raw-out", str(raw)]
     if subcommand == "sim":
         argv.extend(["--wave-grid", "accepted"])
@@ -201,7 +284,7 @@ def track_roles(threads, chosen, repeats):
 
 
 def resume_key(row):
-    return (row["deck_id"], row["simulator"], row["setting"], row["threads"],
+    return (row["deck_id"], row.get("engine_id") or row["simulator"], row["setting"], row["threads"],
             row.get("role") if row.get("stage") == 2 else None, row["repeat"])
 
 
@@ -353,7 +436,11 @@ def publish(row, directory, prefix=None):
     fields = ["stage", "deck_id", "simulator", "setting", "threads", "repeat"]
     if row["stage"] == 2 and "role" in row:
         fields.append("role")
-    target = Path(directory)/("-".join(str(row[k]) for k in fields)+".json")
+    parts = [str(row[k]) for k in fields]
+    eng = row.get("engine_id")
+    if eng and eng not in (row["simulator"], "ngspice-47"):
+        parts.insert(2, re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(eng)))
+    target = Path(directory)/("-".join(parts)+".json")
     temp = target.with_suffix(".part")
     temp.write_text(json.dumps(row, allow_nan=False, sort_keys=True)+"\n")
     temp.replace(target)
@@ -418,7 +505,7 @@ def report_rows(directory, *, rerun=False):
     return rows
 
 
-def render_report_markdown(results, *, expected=None):
+def render_report_markdown(results, *, expected=None, allow_legacy_v01=False):
     """Report one run at a time. A shared default may cover both roles."""
     rows = list(results)
     if any(r.get("role", "default") in ROLES and
@@ -459,21 +546,23 @@ def render_report_markdown(results, *, expected=None):
                 ratios, excluded = [], []
                 for deck in sorted(decks):
                     group = [r for r in subset if r["deck_id"] == deck]
-                    if len({r.get("instance", {}).get("id") for r in group}) > 1:
-                        raise ValueError("unpaired hosts")
+                    paired_ok = check_paired_group(group, allow_legacy_v01=allow_legacy_v01)
                     (sa, a), (sb, b) = [_summary([r for r in group if r["simulator"] == sim])
                                          for sim in SIMS]
                     if deck in exclusions:
                         sa = sb = exclusions[deck][1]
                     ratio = "—"
                     if sa == sb == "PASS":
-                        ratios.append(a/b)
-                        ratio = f"{a/b:.2f}×"
+                        if paired_ok:
+                            ratios.append(a/b)
+                            ratio = f"{a/b:.2f}×"
+                        else:
+                            ratio = "N/A (legacy v0.1)"
                     else:
                         excluded.append(f"- {deck} · ngspice {sa}, Zams {sb}")
-                        if sa == "TIMEOUT" and sb == "PASS" and a is not None:
+                        if paired_ok and sa == "TIMEOUT" and sb == "PASS" and a is not None:
                             ratio = f">= {a/b:.2f}×"
-                        if sb == "TIMEOUT" and sa == "PASS" and b is not None:
+                        if paired_ok and sb == "TIMEOUT" and sa == "PASS" and b is not None:
                             ratio = f"Zams slower by >= {b/a:.2f}×"
                     lines.append(f"|{cohort}|{deck}|{sa}|{sb}|{ratio}|")
                 summaries[cohort] = ratios, len(decks), excluded
@@ -505,9 +594,109 @@ def render_report_markdown(results, *, expected=None):
         if r.get("stage") == 1 and "admission" in r.get("reference", {}):
             solve = "unavailable" if r["solve_s"] is None else f"{r['solve_s']} s"
             lines.append(f"- {r['deck_id']} {solve} ({r['reference']['admission']})")
+    ulp_groups = defaultdict(list)
+    for r in rows:
+        if r.get("determinism_0ulp"):
+            ulp_groups[(r["deck_id"], r.get("engine_id", r.get("simulator")))].append(r)
+    if ulp_groups:
+        lines += ["", "## Page 2 · 0-ULP thread determinism (informational, non-gating)"]
+        for (deck_id, eng), grp in sorted(ulp_groups.items()):
+            status, max_ulp = _aggregate_0ulp_status(grp)
+            detail = f" (max_ulp={max_ulp})" if max_ulp is not None else ""
+            lines.append(f"- {deck_id} {eng}: {status}{detail}")
     lines += ["", "## Appendix · ORACLE — EXCLUDES SEARCH COST"]
     lines.extend(f"- {r['deck_id']} {r['simulator']} {r['wall_s']} s" for r in rows if r.get("role") == "oracle")
     return "\n".join(lines)+"\n"
+
+
+def _aggregate_0ulp_status(rows):
+    """Aggregate 0-ULP statuses across all rows: DIFF dominates PASS dominates NOT_RUN."""
+    statuses = []
+    max_ulp = None
+    for r in rows:
+        info = r.get("determinism_0ulp")
+        if not info:
+            continue
+        st = info.get("status") if isinstance(info, dict) else str(info)
+        if st:
+            statuses.append(st)
+        if isinstance(info, dict) and info.get("max_ulp_diff") is not None:
+            u = info["max_ulp_diff"]
+            max_ulp = u if max_ulp is None else max(max_ulp, u)
+    if "DIFF" in statuses:
+        return "DIFF", max_ulp
+    if "PASS" in statuses:
+        return "PASS", max_ulp
+    return "NOT_RUN", None
+
+
+def render_minor_refresh_markdown(results, prev_engine, new_engine, *,
+                                  setting="default", anchor_ref=None, expected=None):
+    """MINOR_REFRESH Page-1: same-VM paired 8T Zams vPrev vs vNew ONLY (Core decks only)."""
+    if not _valid_id(prev_engine) or not _valid_id(new_engine) or prev_engine == new_engine:
+        raise ValueError("MINOR_REFRESH requires two distinct engine IDs")
+    rows = list(results)
+    if len({(r.get("run_id"), r.get("manifest_sha256")) for r in rows}) > 1:
+        raise ValueError("publish reruns separately")
+    if any(r.get("cohort") not in ("KNOWN", "UNSEEN", "SMOKE") for r in rows):
+        raise ValueError("MINOR_REFRESH is Core cohorts only (KNOWN/UNSEEN/SMOKE)")
+
+    exclusions = {}
+    for r in rows:
+        state = r.get("reference", {}).get("status")
+        if r.get("parity_status") == "QUARANTINED":
+            state = "QUARANTINED"
+        elif r.get("status") == "DISPUTED":
+            state = "DISPUTED"
+        if state in ("DISPUTED", "QUARANTINED", "UNAVAILABLE"):
+            exclusions[r["deck_id"]] = (r["cohort"], state)
+
+    # Strictly filter to 8T, role=default, requested setting, keeping repeat-0 TIMEOUTs
+    timed = [
+        r for r in rows
+        if r.get("stage", 2) == 2
+        and r.get("threads") == 8
+        and r.get("role", "default") == "default"
+        and r.get("setting") == setting
+        and r.get("engine_id") in (prev_engine, new_engine)
+        and (r.get("repeat", 0) > 0 or r.get("status") == "TIMEOUT")
+    ]
+    lines = [
+        f"# MINOR_REFRESH · {prev_engine} vs {new_engine} (same-VM paired 8T, setting={setting})",
+        "",
+        "Page 1 · external wall time (same-VM paired; zero cross-VM ngspice timing ratios)",
+    ]
+    if anchor_ref:
+        lines.append(f"Historical CANONICAL_PAIRED ngspice-47 anchor (non-paired context only): {anchor_ref}")
+    lines += ["", f"|Cohort|Deck|{prev_engine}|{new_engine}|{prev_engine} / {new_engine}|0-ULP (info)|",
+              "|---|---|---|---|---|---|"]
+    for cohort in ("KNOWN", "UNSEEN"):
+        subset = [r for r in timed if r.get("cohort") == cohort]
+        decks = {r["deck_id"] for r in subset}
+        decks.update(d for d, (c, _) in exclusions.items() if c == cohort)
+        if expected:
+            decks.update(expected.get(cohort, []))
+        ratios = []
+        for deck in sorted(decks):
+            group = [r for r in subset if r["deck_id"] == deck]
+            paired_ok = check_paired_group(group, allow_legacy_v01=False) if group else False
+            ga = [r for r in group if r.get("engine_id") == prev_engine]
+            gb = [r for r in group if r.get("engine_id") == new_engine]
+            if deck in exclusions:
+                sa = sb = exclusions[deck][1]
+                a = b = None
+            else:
+                sa, a = _summary(ga)
+                sb, b = _summary(gb)
+            ratio = "—"
+            if sa == sb == "PASS" and paired_ok:
+                ratios.append(a / b)
+                ratio = f"{a / b:.3f}×"
+            ulp_label, _ = _aggregate_0ulp_status(gb)
+            lines.append(f"|{cohort}|{deck}|{sa}|{sb}|{ratio}|{ulp_label}|")
+        gm = f"{statistics.geometric_mean(ratios):.3f}×" if ratios else "n/a"
+        lines.append(f"Geomean {cohort} {gm} · N_pass/N_total {len(ratios)}/{len(decks)}")
+    return "\n".join(lines) + "\n"
 
 
 class Deadline(Exception):
@@ -559,7 +748,7 @@ def ngspice_deck(text, solver):
 
 
 def run_analysis(text, sim, analysis, threads, setting, role, directory, guard, cgroup,
-                 memory_max=DEFAULT_MEMORY, *, sample_threads=False):
+                 memory_max=DEFAULT_MEMORY, *, sample_threads=False, binary=None):
     """Inputs are outside the simulator HOME. No process shares an init file."""
     timeout = REFERENCE_TIMEOUT if setting in ("ref-a", "ref-b") else SCORED_TIMEOUT[threads]
     solver = "sparse" if setting.startswith("sparse-") else "klu"
@@ -573,7 +762,8 @@ def run_analysis(text, sim, analysis, threads, setting, role, directory, guard, 
         else:
             preset = setting if setting in ("cx", "ax", "mx") else None
             argv = build_zams_command(deck, raw, threads, subcommand=analysis, preset=preset,
-                                      home=home, role=role, diagnostic=setting == "diagnostic")
+                                      home=home, role=role, diagnostic=setting == "diagnostic",
+                                      binary=binary or "zams")
         guard(timeout)
         started = datetime.now(timezone.utc).isoformat()
         result, log = timed_process(argv, home, threads, timeout, cgroup,
@@ -741,6 +931,9 @@ class Runner:
         self.out = args.output.resolve()/args.run_id
         self.out.mkdir(parents=True, exist_ok=True)
         self.digest = fetch.sha256(args.manifest)
+        self.boot_id = getattr(args, "boot_id", None) or read_boot_id()
+        self.campaign_mode = getattr(args, "campaign_mode", "CANONICAL_PAIRED")
+        self.image_digest = getattr(args, "image_digest", None) or os.environ.get("OSB_IMAGE_DIGEST")
         self.memory_max = getattr(args, "memory_max", DEFAULT_MEMORY)
         self.instance_type = getattr(args, "instance_type", "m8a.2xlarge")
         budget = getattr(args, "budget_s", DEFAULT_BUDGET_S)
@@ -756,8 +949,14 @@ class Runner:
         self.cache.mkdir(parents=True, exist_ok=True)
         for path in sorted(observation_files(self.out)):
             r = json.loads(path.read_bytes())
-            if not args.resume or r["manifest_sha256"] != self.digest or r["instance"]["id"] != args.instance:
+            stored_inst = r.get("instance") if isinstance(r.get("instance"), dict) else {}
+            if (not args.resume or r["manifest_sha256"] != self.digest
+                    or not _valid_id(args.instance)
+                    or not _valid_id(stored_inst.get("id"))
+                    or stored_inst.get("id") != args.instance):
                 raise ValueError("resume requires matching manifest and host")
+            if not _valid_id(stored_inst.get("boot_id")) or stored_inst.get("boot_id") != self.boot_id:
+                raise ValueError("resume requires matching kernel boot_id")
             if r["run_id"] != args.run_id:
                 raise ValueError("wrong resume run ID")
             if r["stage"] == 0 and not self.cache_path(r).exists():
@@ -815,12 +1014,16 @@ class Runner:
             raise Deadline
 
     def one(self, d, sim, setting, threads, stage, role, repeat=0, block=0, order=0,
-            shared=False, split=False):
-        key = d["id"], sim, setting, threads, role if stage == 2 else None, repeat
+            shared=False, split=False, pair_id=None, engine_id=None, binary=None):
+        eng = engine_id or ("ngspice-47" if sim == "ngspice" else sim)
+        key = d["id"], eng, setting, threads, role if stage == 2 else None, repeat
         old = self.done.get((stage, key))
         if old:
             if old["deck_sha256"] != d["hash"]:
                 raise ValueError("deck changed during resume")
+            if stage == 2 and (old.get("pair_id") != pair_id
+                               or old.get("block") != block or old.get("order") != order):
+                raise ValueError("Stage-2 pairing metadata changed during resume")
             plot = None
             if stage == 0:
                 with gzip.open(self.cache_path(old), "rt") as stream:
@@ -828,16 +1031,22 @@ class Runner:
             return old, plot
         if stage == 2 and key[:-1] in self.stopped:
             return None, None
+        extra = {"binary": binary} if binary is not None else {}
         result, plot = run_analysis(deck_input(d, setting, self.root), sim, d["recipe"]["analysis"],
                                     threads, setting, role, self.out, self.guard, self.args.cgroup,
-                                    self.memory_max)
-        result.update(schema_version="bench.result/1", run_id=self.args.run_id,
+                                    self.memory_max, **extra)
+        meta_entry = self.meta.get(eng) or self.meta[sim]
+        result.update(schema_version="bench.result/2", run_id=self.args.run_id,
                       manifest_sha256=self.digest, deck_id=d["id"], deck_sha256=d["hash"],
                       license=d["spdx_license"], cohort=d["cohort"], simulator=sim,
+                      engine_id=eng, image_digest=self.image_digest,
+                      adapter_version=ADAPTER_VERSION, campaign_mode=self.campaign_mode,
+                      pair_id=pair_id, determinism_0ulp=None,
                       threads=threads, stage=stage, role=role, setting=setting, repeat=repeat,
                       block=block, order=order, accuracy={}, parity_status="PASS",
                       instance={"id": self.args.instance, "type": self.instance_type,
-                                "baseline": self.baseline}, **self.meta[sim])
+                                "boot_id": self.boot_id, "baseline": self.baseline},
+                      **meta_entry)
         if stage == 2:
             result["reference"]["measured_repeats"] = measured_repeats(self.solves[d["id"]], threads)
         if shared:
@@ -964,12 +1173,18 @@ class Runner:
         if d["recipe"]["analysis"] != "sim":
             chosen = dict(chosen, zams="default")
         plan = stage2_plan(d["hash"], DEFAULTS, chosen, repeats, only_role)
+        role_scope = only_role or "both"
+        chosen_key = ",".join(f"{k}={v}" for k, v in sorted(chosen.items()))
+        pair_id = hashlib.sha256(
+            f"{self.args.run_id}|{self.boot_id}|{d['id']}|{threads}|{role_scope}|{chosen_key}".encode()
+        ).hexdigest()[:16]
         for block, (repeat, commands) in enumerate(plan):
             before = calibrate()
             completed = []
             for order, (sim, setting, role) in enumerate(commands):
                 r, _ = self.one(d, sim, setting, threads, 2, role, repeat, block, order,
-                                only_role is None and DEFAULTS[sim] == chosen[sim], only_role is not None)
+                                only_role is None and DEFAULTS[sim] == chosen[sim],
+                                only_role is not None, pair_id=pair_id)
                 if r is None or (2, resume_key(r)) in self.done:
                     continue
                 # Persist immediately, even if the other process never starts.
@@ -1045,6 +1260,7 @@ class Runner:
         fetch.verify_staged(self.m, self.root, OSDI)
         if getattr(self.args, "ngspice_only_preflight", False):
             return self.ngspice_preflight()
+        assert_swap_zero()
         probes = [calibrate() for _ in range(5)]
         self.baseline = {k: statistics.median(x[k] for x in probes) for k in METRICS}
         # Native ngspice and OSDI binaries may differ across VMs. Record both builds.
@@ -1113,6 +1329,109 @@ class Runner:
                         self.marker(name)
         self.marker("complete")
 
+    def check_0ulp_for_deck(self, d, engine_id, plot_8t, *, binary=None):
+        """Informational 1T == 4T == 8T 0-ULP check (never gates Page-1 pass/fail)."""
+        if plot_8t is None:
+            return {"status": "NOT_RUN", "max_ulp_diff": None, "vector": None}
+        vectors = d["recipe"]["score"]["vectors"]
+        worst_status = "PASS"
+        max_ulp = 0
+        worst_vec = None
+        for thr in (1, 4):
+            extra = {"binary": binary} if binary is not None else {}
+            res, plot_t = run_analysis(
+                deck_input(d, "default", self.root), "zams", d["recipe"]["analysis"],
+                thr, "default", "stage1", self.out, self.guard, self.args.cgroup,
+                self.memory_max, **extra,
+            )
+            if res["status"] is not None or plot_t is None:
+                return {"status": "DIFF", "max_ulp_diff": None, "vector": None,
+                        "reason": f"{thr}T run failed: {res.get('reason') or res.get('status')}"}
+            cmp_res = verify.compare_0ulp(plot_8t, plot_t, vectors)
+            if cmp_res["status"] != "PASS":
+                worst_status = "DIFF"
+                if cmp_res.get("max_ulp_diff") is not None:
+                    max_ulp = max(max_ulp, cmp_res["max_ulp_diff"])
+                worst_vec = cmp_res.get("vector") or worst_vec
+        return {"status": worst_status, "max_ulp_diff": max_ulp, "vector": worst_vec}
+
+    def load_external_ref_cache(self, d):
+        """Load SHA-keyed Stage-0 ref-a/ref-b from --ref-cache-dir; returns (plot_a, info) or None."""
+        cache_dir = getattr(self.args, "ref_cache_dir", None)
+        if not cache_dir:
+            return None
+        r = d["recipe"]
+        pdk_commit = str(self.m.get("pdk", {}).get("commit", self.digest))
+        ng_sha = str(self.m["simulators"]["ngspice-47"]["sha256"])
+        key = ref_cache_key(
+            d["hash"], pdk_commit, ng_sha, r.get("tmax_s", 0.0), r.get("stop_s", 0.0),
+            model_sha256=str(self.meta.get("zams", {}).get("osdi_sha256") or ""),
+        )
+        path = Path(cache_dir) / f"{key}.json.gz"
+        if not path.is_file():
+            return None
+        with gzip.open(path, "rt") as stream:
+            blob = json.load(stream)
+        if blob.get("cache_key") != key or blob.get("deck_sha256") != d["hash"]:
+            return None
+        return blob["plot_a"], blob["info"], blob.get("solve_s", 60.0)
+
+    def run_minor_refresh(self, decks, prev_label, prev_bin, new_label, new_bin):
+        """Same-VM paired 8T AB/BA between two Zams versions; missing ref cache promotes to FULL."""
+        if not _valid_id(prev_label) or not _valid_id(new_label) or prev_label == new_label:
+            raise ValueError("MINOR_REFRESH requires two distinct Zams version labels")
+        promoted_full = False
+        for d in decks:
+            cached = self.load_external_ref_cache(d)
+            if cached is not None:
+                plot_a, info, solve_s = cached
+                self.refs[d["id"]] = (plot_a, info)
+                self.solves[d["id"]] = solve_s
+                self.decks.append(d)
+            else:
+                promoted_full = True
+                self.reference(d)
+        if promoted_full:
+            self.marker("promoted-full-ref-cache-miss")
+
+        pair_specs = [(prev_label, prev_bin), (new_label, new_bin)]
+        for d in self.decks:
+            repeats = measured_repeats(self.solves[d["id"]], 8)
+            seed = int(d["hash"], 16) & 1
+            pair_id = hashlib.sha256(
+                f"{self.args.run_id}|{self.boot_id}|{d['id']}|8|minor|{prev_label}|{new_label}".encode()
+            ).hexdigest()[:16]
+            new_plot_8t = None
+            new_rows = []
+            for block in range(repeats + 1):
+                ordered = pair_specs[::-1] if (seed + block) % 2 else list(pair_specs)
+                before = calibrate()
+                completed = []
+                for order, (eng, bin_path) in enumerate(ordered):
+                    r, plot = self.one(
+                        d, "zams", "default", 8, 2, "default", block, block, order,
+                        pair_id=pair_id, engine_id=eng, binary=bin_path,
+                    )
+                    if r is None or (2, resume_key(r)) in self.done:
+                        continue
+                    if eng == new_label and block == 1 and r["status"] == "PASS":
+                        new_plot_8t = plot
+                    after = calibrate()
+                    self.finish(r, before, after)
+                    completed.append(r)
+                    if eng == new_label:
+                        new_rows.append(r)
+                for r in completed[:-1]:
+                    self.finish(r, before, after, close_block=True)
+            if getattr(self.args, "check_0ulp", False) and new_rows:
+                ulp_res = self.check_0ulp_for_deck(d, new_label, new_plot_8t, binary=new_bin)
+                for r in new_rows:
+                    r["determinism_0ulp"] = ulp_res
+                    publish(r, self.out, self.args.s3_prefix)
+            self.marker(f"{d['id']}-8-minor")
+        self.marker("complete")
+        return promoted_full
+
     def marker(self, name):
         path = self.out/(name+".done")
         path.write_text(self.digest)
@@ -1161,8 +1480,8 @@ def main():
     m = json.loads(args.manifest.read_bytes())
     if fetch.validate_manifest(m) != "FROZEN_READY":
         p.error("public manifest-freeze-v0.1 required")
-    if not (args.deadline and args.instance and re.fullmatch("[a-zA-Z0-9_-]+", args.run_id or "")):
-        p.error("provide --deadline (Unix epoch), --instance and --run-id")
+    if not (args.deadline and _valid_id(args.instance) and re.fullmatch("[a-zA-Z0-9_-]+", args.run_id or "")):
+        p.error("provide --deadline (Unix epoch), non-empty --instance and --run-id")
     if (args.completed or args.selections or args.cache_url_file) and not args.resume:
         p.error("completed tracks require --resume")
     for setting in args.selections:

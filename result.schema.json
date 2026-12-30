@@ -1,10 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "bench.result/1",
+  "title": "bench.result/2",
   "type": "object",
   "properties": {
     "schema_version": {
-      "const": "bench.result/1"
+      "enum": [
+        "bench.result/1",
+        "bench.result/2"
+      ]
     },
     "run_id": {
       "type": "string",
@@ -37,7 +40,81 @@
       "enum": [
         "ngspice",
         "zams",
-        "xyce"
+        "xyce",
+        "sansho",
+        "sumac",
+        "ohmic"
+      ]
+    },
+    "engine_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "image_digest": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "adapter_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "campaign_mode": {
+      "enum": [
+        "CANONICAL_PAIRED",
+        "MINOR_REFRESH"
+      ]
+    },
+    "pair_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "determinism_0ulp": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": ["PASS", "DIFF", "NOT_RUN"]
+            },
+            "max_ulp_diff": {
+              "anyOf": [
+                {"type": "integer", "minimum": 0},
+                {"type": "null"}
+              ]
+            },
+            "vector": {
+              "anyOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "null"}
+              ]
+            },
+            "reason": {
+              "anyOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "null"}
+              ]
+            }
+          },
+          "required": ["status"],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "version": {
@@ -356,6 +433,42 @@
           "status": {
             "const": "TIMEOUT"
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "bench.result/2"
+          }
+        }
+      },
+      "then": {
+        "required": ["engine_id", "adapter_version", "campaign_mode", "pair_id", "determinism_0ulp"],
+        "properties": {
+          "instance": {
+            "type": "object",
+            "required": ["id", "boot_id"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "boot_id": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {"const": "bench.result/2"},
+          "stage": {"const": 2}
+        },
+        "required": ["schema_version", "stage"]
+      },
+      "then": {
+        "properties": {
+          "pair_id": {"type": "string", "minLength": 1}
         }
       }
     }

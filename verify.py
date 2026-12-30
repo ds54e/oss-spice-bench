@@ -427,3 +427,70 @@ def evaluate_parity(ref, actual, passives=None):
             if not ok:
                 bad.add(family)
     return sorted(bad)
+
+
+def _float_ordered_u64(x):
+    """Map finite IEEE-754 float64 to monotonic integer so abs(a - b) == ULP distance."""
+    if not math.isfinite(x):
+        raise ValueError("nonfinite float in ULP comparison")
+    if x == 0.0:
+        x = 0.0
+    u = struct.unpack("=Q", struct.pack("=d", x))[0]
+    mag = u & ((1 << 63) - 1)
+    return (1 << 63) - mag if (u >> 63) else (1 << 63) + mag
+
+
+def ulp_distance(a, b):
+    return abs(_float_ordered_u64(a) - _float_ordered_u64(b))
+
+
+def compare_0ulp(plot_a, plot_b, vectors=None):
+    """Informational 0-ULP accepted-trajectory determinism check (e.g. 1T vs 4T vs 8T).
+
+    Never gates Page-1 pass/fail. Canonicalizes IEEE-754 -0.0 == +0.0 (0 ULP).
+    When vectors is None, requires identical key sets (never silently intersects)
+    and at least one non-time signal vector.
+    """
+    _valid(plot_a)
+    _valid(plot_b)
+    if vectors is None:
+        if set(plot_a) != set(plot_b):
+            missing = sorted(set(plot_a) ^ set(plot_b))
+            return {"status": "DIFF", "max_ulp_diff": None, "vector": missing[0],
+                    "reason": f"vector set mismatch: {', '.join(missing)}"}
+        signal_keys = sorted(k for k in plot_a if k != "time")
+    else:
+        signal_keys = [v for v in vectors if v != "time"]
+    if not signal_keys:
+        return {"status": "DIFF", "max_ulp_diff": None, "vector": None, "reason": "no signal vectors"}
+    if "time" in plot_a or "time" in plot_b:
+        if "time" not in plot_a or "time" not in plot_b:
+            return {"status": "DIFF", "max_ulp_diff": None, "vector": "time", "reason": "missing time axis"}
+        _times(plot_a)
+        _times(plot_b)
+        check_keys = ["time"] + signal_keys
+    else:
+        check_keys = signal_keys
+    max_ulp = 0
+    worst_vec = None
+    for name in check_keys:
+        if name not in plot_a or name not in plot_b:
+            return {"status": "DIFF", "max_ulp_diff": None, "vector": name, "reason": "missing vector"}
+        va, vb = plot_a[name], plot_b[name]
+        if len(va) != len(vb):
+            return {"status": "DIFF", "max_ulp_diff": None, "vector": name,
+                    "reason": f"length mismatch ({len(va)} vs {len(vb)})"}
+        for x, y in zip(va, vb):
+            if isinstance(x, complex) or isinstance(y, complex):
+                cx, cy = complex(x), complex(y)
+                d = max(ulp_distance(cx.real, cy.real), ulp_distance(cx.imag, cy.imag))
+            else:
+                d = ulp_distance(x, y)
+            if d > max_ulp:
+                max_ulp = d
+                worst_vec = name
+    return {
+        "status": "PASS" if max_ulp == 0 else "DIFF",
+        "max_ulp_diff": max_ulp,
+        "vector": worst_vec,
+    }
