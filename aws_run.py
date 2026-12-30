@@ -343,6 +343,8 @@ def preflight(args):
             if protocol != "v0.2":
                 raise ValueError("--slots-json requires --protocol v0.2")
             sp = Path(slots_path)
+            if "__pycache__" in sp.parts or sp.suffix in (".pyc", ".pyo"):
+                raise ValueError("--slots-json cannot point to Python cache files")
             if not sp.is_file() or sp.is_symlink():
                 raise ValueError(f"missing or symlinked --slots-json file: {sp}")
             sdata = json.loads(sp.read_bytes())
