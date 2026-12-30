@@ -56,6 +56,8 @@ ENGINE_DEFAULT_SLOT = {
 def default_slot_for(eng):
     """Canonical out-of-the-box default slot per engine (decoupled from slots_by_engine[0])."""
     return ENGINE_DEFAULT_SLOT.get(eng, "default")
+
+
 NONLINEAR_RES_FD_PREFIXES = ("res_high_po", "res_xhigh_po")
 
 
@@ -426,7 +428,7 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                         and r.get("pair_id") != comp_blocks[(d, eng, r.get("attempt", 1))]["pair_id"]
                     )
                 ]
-                if def_rows and not any(r["status"] == "FLAKY" for r in def_rows):
+                if def_rows and not any(r["status"] in ("FLAKY", "QUARANTINED_STEP0") for r in def_rows):
                     if adopted == def_slot and latest_aborted:
                         pass
                     else:
@@ -560,14 +562,28 @@ class V02Runner:
         for eng, sl in self.slots_by_engine.items():
             if not (1 <= len(sl) <= 4):
                 raise ValueError(f"{eng}: K slot count must be in 1..4 (got {len(sl)})")
+            if not all(isinstance(x, str) and x.strip() for x in sl) or len(set(sl)) != len(sl):
+                raise ValueError(f"{eng}: slots must be unique non-empty strings")
+        self.slot_metadata = dict(slot_metadata or {})
+        norm_slot_meta = {
+            (f"{k[0]}:{k[1]}" if isinstance(k, tuple) else str(k)): v
+            for k, v in self.slot_metadata.items()
+        }
         self.slots_sha256 = hashlib.sha256(
             json.dumps(
-                {"slots_by_engine": self.slots_by_engine, "default_slots": self.default_slots},
+                {
+                    "slots_by_engine": self.slots_by_engine,
+                    "default_slots": self.default_slots,
+                    "slot_metadata": norm_slot_meta,
+                },
                 sort_keys=True,
             ).encode()
         ).hexdigest()
-        self.selection_origin = "author-selected (local KNOWN, no external RFC; open PR window)"
-        self.slot_metadata = dict(slot_metadata or {})
+        self.selection_origin = (
+            "author-selected (local KNOWN, no external RFC; open PR window)"
+            if slots_by_engine is not None
+            else "aws-stage1-k4 (in-campaign allowlist)"
+        )
         self.calibrate_fn = calibrate_fn
         self.run_container_fn = run_container_fn or hr.run_container_once
         self.upload_fn = upload_fn or _upload_s3
@@ -672,6 +688,9 @@ class V02Runner:
 
     def _load_resume_state(self):
         st_path = self._state_path()
+        existing_row_files = sorted(self.out.glob("s*.json"))
+        if existing_row_files and not st_path.is_file():
+            raise ValueError("v02 resume requires v02_state.json when existing row files are present")
         if st_path.is_file():
             data = json.loads(st_path.read_bytes())
             if data.get("run_id") != self.run_id or data.get("manifest_sha256") != self.manifest_sha256:
@@ -1217,19 +1236,25 @@ class V02Runner:
                 # Skip when default IS the adopted slot (already covered by Stage-1 / Stage-2 / gate_only / coverage_only)
                 if adopted == def_slot:
                     continue
+                # Check Step-0 quarantine BEFORE reusing any prior row so new resume quarantine is never masked!
+                if (eng, def_slot, d["id"]) in self.step0_quarantined:
+                    if not any(
+                        r["deck_id"] == d["id"] and r["engine_id"] == eng
+                        and r["setting"] == def_slot and r["status"] == "QUARANTINED_STEP0"
+                        for r in self.rows
+                    ):
+                        self._emit_row(
+                            d, eng, stage=1, role="default_gate", setting=def_slot,
+                            repeat=0, block=0, order=0, res=None, status="QUARANTINED_STEP0",
+                            reason=self.step0_quarantined[(eng, def_slot, d["id"])],
+                            ref_info=self.refs[d["id"]][1],
+                        )
+                    continue
                 # Reuse any existing Stage-1 or Stage-2 or prior default_gate row for (deck, eng, def_slot)
                 if any(
                     r["deck_id"] == d["id"] and r["engine_id"] == eng and r["setting"] == def_slot
                     for r in self.rows
                 ):
-                    continue
-                if (eng, def_slot, d["id"]) in self.step0_quarantined:
-                    self._emit_row(
-                        d, eng, stage=1, role="default_gate", setting=def_slot,
-                        repeat=0, block=0, order=0, res=None, status="QUARANTINED_STEP0",
-                        reason=self.step0_quarantined[(eng, def_slot, d["id"])],
-                        ref_info=self.refs[d["id"]][1],
-                    )
                     continue
                 self._gate_with_confirmation(
                     d, eng, def_slot, stage=1, role="default_gate", timeout_s=t_lim, allow_confirm=False,
@@ -1240,9 +1265,6 @@ class V02Runner:
         timed_decks = [d for d in decks if self.admissions.get(d["id"]) == "TIMED_CORE"]
         gate_only_decks = [d for d in decks if self.admissions.get(d["id"]) == "GATE_ONLY"]
         contestants = [e for e in self.specs if e != ANCHOR_ENGINE]
-
-        # Independent untimed Default Gate loop (KNOWN + UNSEEN + GATE_ONLY), completely decoupled from chosen!
-        self._run_independent_default_gates(timed_decks + gate_only_decks)
 
         for d in timed_decks:
             a8 = self.anchor_walls_8t[d["id"]]
@@ -1265,9 +1287,14 @@ class V02Runner:
                         )
                     continue
 
-                # COVERAGE_ONLY engine (p_max < 2): run UNSEEN n=1 Gate ONLY (zero ABBA repeats)
+                # COVERAGE_ONLY engine (p_max < 2): run n=1 Gate on UNSEEN and any KNOWN deck not yet measured at default (0 ABBA repeats)
                 if not qualified:
-                    if d["cohort"] == "UNSEEN":
+                    has_s1 = any(
+                        r["deck_id"] == d["id"] and r["engine_id"] == eng
+                        and r["setting"] == chosen and r["stage"] == 1
+                        for r in self.rows
+                    )
+                    if d["cohort"] == "UNSEEN" or not has_s1:
                         rk_c = (d["id"], eng, chosen, self._engine_threads(eng), 2, None, 0, 1, "coverage_only")
                         if rk_c not in self.done_keys:
                             self._gate_with_confirmation(d, eng, chosen, stage=2, role="coverage_only", timeout_s=t_s)
@@ -1472,6 +1499,10 @@ class V02Runner:
                     res=res, status=st, reason=rsn, started_at=st_at, accuracy=acc,
                     ref_info=self.refs[d["id"]][1],
                 )
+
+        # Run independent untimed Default Gate (KNOWN + UNSEEN + GATE_ONLY) AFTER primary ABBA + gate_only
+        # so slow untimed default runs never consume Pair-VM budget before scored ABBA measurements finish.
+        self._run_independent_default_gates(timed_decks + gate_only_decks)
 
     def run(self):
         if self.verify_inputs:

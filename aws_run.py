@@ -79,6 +79,11 @@ def build_files_for(args):
     mrel = manifest_relpath(args)
     if mrel not in files:
         files.append(mrel)
+    slots_path = getattr(args, "slots_json", None)
+    if slots_path is not None:
+        sp = Path(slots_path)
+        if not sp.is_absolute() and ".." not in sp.parts and sp.as_posix() not in files:
+            files.append(sp.as_posix())
     return tuple(files)
 
 
@@ -152,7 +157,7 @@ def guest_script(args, checkout, flags, restore=""):
         if slots_path:
             sp = Path(slots_path)
             s_sha = fetch.sha256(sp)
-            if getattr(args, "transport", "s3") == "ssh":
+            if getattr(args, "transport", "s3") == "ssh" and (sp.is_absolute() or ".." in sp.parts):
                 guest_slots = "/home/ubuntu/slots.json"
             else:
                 guest_slots = sp.as_posix()
@@ -181,7 +186,10 @@ python3 fetch.py --fetch --protocol v0.2 --manifest {shlex.quote(mrel)} --dest /
 iid=$(cat /var/lib/cloud/data/instance-id)
 python3 bench.py --manifest {shlex.quote(mrel)} --inputs /opt/pdk --output /mnt/osb --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join([*eng_flags, *flags])}
 """
-    m_flag = "" if mrel == "manifest.json" else f" --manifest {shlex.quote(mrel)}"
+    if mrel != "manifest.json":
+        raise ValueError("--manifest override requires --protocol v0.2")
+    if getattr(args, "slots_json", None) is not None:
+        raise ValueError("--slots-json requires --protocol v0.2")
     return f"""\
 swapoff -a
 mkdir -p /mnt/osb /opt/pdk /sys/fs/cgroup/osb
@@ -192,12 +200,12 @@ systemctl mask --now apt-daily.timer apt-daily-upgrade.timer
 systemctl mask --now apt-daily.service apt-daily-upgrade.service unattended-upgrades.service
 apt-get -o DPkg::Lock::Timeout=300 update
 apt-get -o DPkg::Lock::Timeout=300 install -y docker.io git
-{checkout}echo '{fetch.sha256(mrel)}  {mrel}' | sha256sum -c -
-python3 fetch.py --check-only{m_flag}
+{checkout}printf '%s  %s\\n' {shlex.quote(fetch.sha256("manifest.json"))} manifest.json | sha256sum -c -
+python3 fetch.py --check-only
 docker build -t osb .
-docker run --rm -v /opt/pdk:/pdk osb python3 fetch.py --fetch{m_flag} --dest /pdk
+docker run --rm -v /opt/pdk:/pdk osb python3 fetch.py --fetch --dest /pdk
 iid=$(cat /var/lib/cloud/data/instance-id)
-docker run --rm --cgroupns=host -v /sys/fs/cgroup/osb:/delegated:rw -v /opt/pdk:/pdk:ro -v /mnt/osb:/work osb python3 bench.py{m_flag} --inputs /pdk --output /work --cgroup /delegated --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join(flags)}
+docker run --rm --cgroupns=host -v /sys/fs/cgroup/osb:/delegated:rw -v /opt/pdk:/pdk:ro -v /mnt/osb:/work osb python3 bench.py --inputs /pdk --output /work --cgroup /delegated --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join(flags)}
 """
 
 
@@ -316,8 +324,14 @@ def preflight(args):
         raise ValueError("provide --ami, --security-group and --subnet")
     if not args.kill_test:
         mrel = manifest_relpath(args)
-        manifest = json.loads(Path(mrel).read_bytes())
         protocol = getattr(args, "protocol", "v0.1")
+        if protocol != "v0.2" and mrel != "manifest.json":
+            raise ValueError("--manifest override requires --protocol v0.2")
+        if getattr(args, "slots_json", None) is not None and protocol != "v0.2":
+            raise ValueError("--slots-json requires --protocol v0.2")
+        if Path(mrel).is_symlink():
+            raise ValueError(f"symlink forbidden for --manifest: {mrel}")
+        manifest = json.loads(Path(mrel).read_bytes())
         if fetch.validate_manifest(manifest, protocol=protocol) != "FROZEN_READY":
             raise ValueError(f"cannot launch an unfrozen {protocol} benchmark")
         req_tag = getattr(args, "manifest_tag", None)
@@ -326,19 +340,28 @@ def preflight(args):
         freeze_paths = list(build_files_for(args)) + list(BUILD_DIRS)
         slots_path = getattr(args, "slots_json", None)
         if slots_path is not None:
+            if protocol != "v0.2":
+                raise ValueError("--slots-json requires --protocol v0.2")
             sp = Path(slots_path)
-            if not sp.is_file():
-                raise ValueError(f"missing --slots-json file: {sp}")
+            if not sp.is_file() or sp.is_symlink():
+                raise ValueError(f"missing or symlinked --slots-json file: {sp}")
             sdata = json.loads(sp.read_bytes())
             smap = sdata.get("slots_by_engine")
             if not isinstance(smap, dict) or not smap:
                 raise ValueError("--slots-json requires non-empty slots_by_engine")
+            k12_policy = sdata.get("selection_policy") == "local_known_k1_k2"
+            max_k = 2 if k12_policy else 4
+            tie_breaks = sdata.get("tie_breaks") or {}
             for eng, sl in smap.items():
-                if not isinstance(sl, list) or not (1 <= len(sl) <= 4):
-                    raise ValueError(f"--slots-json {eng}: slot count must be in 1..4")
-            if not getattr(args, "ngspice_only_preflight", False):
+                if not isinstance(sl, list) or not (1 <= len(sl) <= max_k):
+                    raise ValueError(f"--slots-json {eng}: slot count must be in 1..{max_k}")
+                if not all(isinstance(x, str) and x.strip() for x in sl) or len(set(sl)) != len(sl):
+                    raise ValueError(f"--slots-json {eng}: slots must be unique non-empty strings")
+                if k12_policy and len(sl) == 2 and not tie_breaks.get(eng):
+                    raise ValueError(f"--slots-json {eng}: K=2 requires tie_breaks rationale under local_known_k1_k2")
+            if getattr(args, "transport", "s3") != "ssh" or not getattr(args, "ngspice_only_preflight", False):
                 if sp.is_absolute() or ".." in sp.parts:
-                    raise ValueError("scored --slots-json must be a committed repo-relative path")
+                    raise ValueError("scored/S3 --slots-json must be a committed repo-relative path")
                 if sp.as_posix() not in freeze_paths:
                     freeze_paths.append(sp.as_posix())
         if getattr(args, "transport", "s3") == "ssh":
@@ -478,8 +501,10 @@ def ssh_campaign(args, instance, archive, script):
         subprocess.run(["scp", *options, str(args.ref_state), host+":/home/ubuntu/ref_state.json.gz"],
                        check=True, timeout=120)
     if getattr(args, "slots_json", None):
-        subprocess.run(["scp", *options, str(args.slots_json), host+":/home/ubuntu/slots.json"],
-                       check=True, timeout=120)
+        sp = Path(args.slots_json)
+        if sp.is_absolute() or ".." in sp.parts:
+            subprocess.run(["scp", *options, str(sp), host+":/home/ubuntu/slots.json"],
+                           check=True, timeout=120)
     # Keep the VM running for retrieval even when preflight or a scored run fails.
     try:
         subprocess.run(["ssh", *options, host, "sudo -n bash -s"], input=script, text=True,

@@ -514,12 +514,20 @@ class SSH(unittest.TestCase):
             # --slots-json validated, sha256sum checked & forwarded in guest_script!
             slots_f = self.root / "slots.json"
             slots_f.write_text(json.dumps({"slots_by_engine": {"zams": ["vx"], "xyce": ["reltol-1e-4-np4"]}}))
-            args_slots = SimpleNamespace(**{**vars(args_ssh), "slots_json": slots_f})
+            args_slots = SimpleNamespace(**{**vars(args_ssh), "slots_json": Path("slots.json")})
             a.preflight(args_slots)
             sl_script = a.ssh_script(args_slots)
-            self.assertIn("--slots-json /home/ubuntu/slots.json", sl_script)
+            self.assertIn("--slots-json slots.json", sl_script)
+            self.assertIn("slots.json", a.build_files_for(args_slots))
             self.assertIn(a.fetch.sha256(slots_f), sl_script)
             subprocess.run(["bash", "-n"], input=sl_script, text=True, check=True)
+            # v0.1 rejects --slots-json and non-default --manifest; local_known_k1_k2 enforces K<=2 + tie_breaks!
+            with self.assertRaisesRegex(ValueError, "requires --protocol v0.2"):
+                a.preflight(SimpleNamespace(**{**vars(args_slots), "protocol": "v0.1"}))
+            bad_k = self.root / "bad_slots.json"
+            bad_k.write_text(json.dumps({"selection_policy": "local_known_k1_k2", "slots_by_engine": {"zams": ["vx", "ax"]}}))
+            with self.assertRaisesRegex(ValueError, "tie_breaks"):
+                a.preflight(SimpleNamespace(**{**vars(args_ssh), "slots_json": Path("bad_slots.json")}))
             # --manifest manifest_v02.json forwarded to fetch.py, bench.py & build_files_for!
             mf2 = self.root / "manifest_v02.json"
             mf2.write_text(json.dumps(m))
@@ -529,6 +537,8 @@ class SSH(unittest.TestCase):
             self.assertIn("--manifest manifest_v02.json", m2_script)
             self.assertIn("manifest_v02.json", a.build_files_for(args_m2))
             subprocess.run(["bash", "-n"], input=m2_script, text=True, check=True)
+            with self.assertRaisesRegex(ValueError, "requires --protocol v0.2"):
+                a.preflight(SimpleNamespace(**{**vars(args_m2), "protocol": "v0.1"}))
             with self.assertRaisesRegex(ValueError, "repo-relative"):
                 a.manifest_relpath(SimpleNamespace(manifest="../escape.json"))
         finally:

@@ -629,14 +629,18 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             self.assertNotIn("PASS (NOISY)", rep_ab2)
 
     def test_k1_tuned_slot_decoupled_default_gate_slots_sha_resume_and_local_wrapper_passives(self):
-        # 1. fetch.passive_families ignores Magic local .subckt wrappers while preserving real PDK models
+        # 1. fetch.passive_families ignores Magic local .subckt wrappers (including hyphenated names) while preserving real PDK models
         sample = (
             ".subckt sky130_fd_pr__res_xhigh_po_0p35_6yx8z4_0 a b sub\n"
             "Xr1 a b sub sky130_fd_pr__res_xhigh_po_0p35 w=0.35 l=10\n"
             ".ends\n"
+            ".subckt sky130_fd_pr__res_high_po-wrap_0 a b sub\n"
+            "Xr2 a b sub sky130_fd_pr__res_high_po w=0.35 l=10\n"
+            ".ends\n"
             "X1 n1 n2 0 sky130_fd_pr__res_xhigh_po_0p35_6yx8z4_0\n"
+            "X2 n2 n3 0 sky130_fd_pr__res_high_po-wrap_0\n"
         )
-        self.assertEqual(fetch.passive_families(sample), {"res_xhigh_po_0p35"})
+        self.assertEqual(fetch.passive_families(sample), {"res_xhigh_po_0p35", "res_high_po"})
 
         # 2. K=1 tuned-only ('vx') MUST run independent Default Gate on KNOWN+UNSEEN+GATE_ONLY and NEVER credit 'vx' as default!
         with tempfile.TemporaryDirectory() as tmp:
@@ -682,7 +686,7 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             dg_decks = {r["deck_id"] for r in r_k1.rows if r["engine_id"] == "zams" and r["role"] == "default_gate"}
             self.assertEqual(len(dg_decks), 6)
 
-            # 3. Resume with changed slots_by_engine MUST fail closed!
+            # 3. Resume with changed slots_by_engine or changed slot_metadata MUST fail closed!
             with self.assertRaisesRegex(ValueError, "slots_sha256"):
                 v2r.V02Runner(
                     m, inputs_dir=root, output_dir=out, run_id="k1-only", instance_id="i2", boot_id="b2",
@@ -690,6 +694,64 @@ class V02RunnerIntegrationTests(unittest.TestCase):
                     resume=True, specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["ax"]},
                     run_container_fn=run_fn,
                 )
+            with self.assertRaisesRegex(ValueError, "slots_sha256"):
+                v2r.V02Runner(
+                    m, inputs_dir=root, output_dir=out, run_id="k1-only", instance_id="i2", boot_id="b2",
+                    exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                    resume=True, specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["vx"]},
+                    slot_metadata={"zams:vx": {"cli": "--tampered"}},
+                    run_container_fn=run_fn,
+                )
+            # Resume MUST fail closed if existing row files exist without v02_state.json!
+            out_nostate = Path(tmp) / "out_nostate"
+            (out_nostate / "k1-nostate").mkdir(parents=True)
+            (out_nostate / "k1-nostate" / "s1-dummy.json").write_text(json.dumps({"run_id": "k1-nostate"}))
+            with self.assertRaisesRegex(ValueError, "v02_state.json"):
+                v2r.V02Runner(
+                    m, inputs_dir=root, output_dir=out_nostate, run_id="k1-nostate", instance_id="i2", boot_id="b2",
+                    exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                    resume=True, specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["vx"]},
+                    run_container_fn=run_fn,
+                )
+
+            # 4. COVERAGE_ONLY with K=1 non-default slot ('vx' crashes on KNOWN, 'default' passes!)
+            # MUST still run 'default' on Timed KNOWN decks (no N/A gaps!)
+            def run_cov(spec, deck_path, *, setting="default", **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                if spec.engine_id == "zams" and setting == "vx":
+                    return {"status": "CRASH", "reason": "vx fails", "wall_s": 1.0, "exit_code": 1, "timed_out": False, "steal_pct": 0.0}, None
+                return {"status": None, "reason": None, "wall_s": 20.0, "outer_wall_s": 20.1, "cpu_s": 80.0, "effective_cores": 4.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            r_cov = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="k1-cov", instance_id="i3", boot_id="b3",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["vx"]},
+                run_container_fn=run_cov,
+            )
+            r_cov.run()
+            rep_cov = (r_cov.out / "report.md").read_text()
+            self.assertIn("`COVERAGE_ONLY`", rep_cov)
+            self.assertIn("| `6/6` PASS |", rep_cov)
+            cov_def_decks = {r["deck_id"] for r in r_cov.rows if r["engine_id"] == "zams" and r["setting"] == "default"}
+            self.assertEqual(len(cov_def_decks), 6)
+
+            # 5. Step-0 quarantine on default MUST override any stale PASS row in Default Gate!
+            k_deck = dict(m["cohorts"]["cohort_a_known"][0], cohort="KNOWN", hash="a" * 64)
+            kid = k_deck["id"]
+            r_k1.step0_quarantined[("zams", "default", kid)] = "new step0 fail"
+            r_k1.rows.append({
+                "deck_id": kid, "cohort": "KNOWN", "engine_id": "zams", "stage": 1,
+                "role": "default_gate", "setting": "default", "repeat": 0, "attempt": 1,
+                "status": "PASS", "wall_s": 10.0,
+            })
+            r_k1._run_independent_default_gates([k_deck])
+            self.assertTrue(any(
+                r["deck_id"] == kid and r["setting"] == "default" and r["status"] == "QUARANTINED_STEP0"
+                for r in r_k1.rows
+            ))
 
             # Missing explicit --ref-state MUST raise FileNotFoundError (never silently skip!)
             r_miss = v2r.V02Runner(
