@@ -473,8 +473,27 @@ def check_reference_v02(domain, ref_a, ref_b, *, independent_refs=None, **option
     voters = independent_refs or {}
     p_xyce = voters.get("xyce")
     p_ohmic = voters.get("ohmic")
-    if not p_xyce or not p_ohmic:
+    if not p_xyce and not p_ohmic:
         return dict(status="VALID", reason=None, agreement=agreement, cross_check="SINGLE_ENGINE_REF")
+
+    if not p_xyce or not p_ohmic:
+        vname, vplot = ("xyce", p_xyce) if p_xyce else ("ohmic", p_ohmic)
+        ev = score(ref_a, vplot, fraction=1.0, **options)
+        if ev["status"] == "PASS":
+            return dict(
+                status="VALID",
+                reason=None,
+                agreement=agreement,
+                cross_check="SINGLE_INDEPENDENT_VERIFIED",
+                voter=vname,
+            )
+        return dict(
+            status="VALID",
+            reason=f"{vname} disagreed with ngspice ref-a ({ev.get('reason')}); single-voter discrepancy flagged without auto-dispute",
+            agreement=agreement,
+            cross_check="SINGLE_INDEPENDENT_DISCREPANCY",
+            voter=vname,
+        )
 
     ind_agree = score(p_xyce, p_ohmic, fraction=0.5, **options)["status"] == "PASS"
     xyce_miss = score(ref_a, p_xyce, fraction=1.0, **options)["status"] != "PASS"

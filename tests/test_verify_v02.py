@@ -156,10 +156,23 @@ class VerifyV02ControlsTests(unittest.TestCase):
         bad1 = dict(ref_a, **{"v(out)": [x + 0.05 for x in ref_a["v(out)"]]})
         bad2 = dict(ref_a, **{"v(out)": [x + 0.0505 for x in ref_a["v(out)"]]})
 
-        # Zams CANNOT vote even if passed alongside xyce!
+        # Zams CANNOT vote even if passed alongside xyce -> stays VALID (NOT DISPUTED_REF),
+        # while xyce's solo disagreement is now explicitly flagged (never hidden as SINGLE_ENGINE_REF)!
         r_zams = v2.check_reference_v02("analog", ref_a, ref_b, independent_refs={"xyce": bad1, "zams": bad2}, vectors=["v(out)"])
         self.assertEqual(r_zams["status"], "VALID")
-        self.assertEqual(r_zams["cross_check"], "SINGLE_ENGINE_REF")
+        self.assertEqual(r_zams["cross_check"], "SINGLE_INDEPENDENT_DISCREPANCY")
+        self.assertEqual(r_zams["voter"], "xyce")
+
+        # Zams alone (no allowed voter) -> SINGLE_ENGINE_REF
+        r_zams_only = v2.check_reference_v02("analog", ref_a, ref_b, independent_refs={"zams": bad2}, vectors=["v(out)"])
+        self.assertEqual(r_zams_only["status"], "VALID")
+        self.assertEqual(r_zams_only["cross_check"], "SINGLE_ENGINE_REF")
+
+        # Single independent voter agreeing with ref-a (even when ohmic is missing) -> SINGLE_INDEPENDENT_VERIFIED
+        r_xyce_ok = v2.check_reference_v02("analog", ref_a, ref_b, independent_refs={"xyce": ref_a}, vectors=["v(out)"])
+        self.assertEqual(r_xyce_ok["status"], "VALID")
+        self.assertEqual(r_xyce_ok["cross_check"], "SINGLE_INDEPENDENT_VERIFIED")
+        self.assertEqual(r_xyce_ok["voter"], "xyce")
 
         # Single independent dissenter -> VALID with cross_check=INCONCLUSIVE (NOT MULTI_ENGINE_VERIFIED!)
         r_inc = v2.check_reference_v02("analog", ref_a, ref_b, independent_refs={"xyce": bad1, "ohmic": ref_a}, vectors=["v(out)"])

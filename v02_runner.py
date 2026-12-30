@@ -490,6 +490,39 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
     if slots_sha:
         md += f" (`slots_sha256={slots_sha[:16]}…`)"
     md += "\n"
+    md += (
+        "> **Anchor & oracle survivorship disclosure**: v0.2 Core uses `ngspice-47` (`klu-1e-4` / `ref-a` vs `ref-b`) "
+        "as both the speed denominator and admission gatekeeper, which introduces `ngspice` survivorship bias. "
+        "Circuits excluded due to `ngspice-47` failure or self-disagreement (e.g., `caravel-ring-osc`, "
+        "`openfasoc-pmu-6stage`) are disclosed in `manifest_v02.json` (`rejected_candidates`); symmetric Dual-Oracle "
+        "(`ngspice` OR `Xyce`) and a pre-frozen `ngspice`-failed track are scheduled for `v0.3`.\n"
+    )
+    # Page-2 Independent Xyce Cross-Check appendix (reuses Xyce Pair-VM rows at $0 extra AWS cost)
+    xyce_rows_all = [r for r in rows if r.get("engine_id") == "xyce"]
+    if xyce_rows_all:
+        md += "\n## Page 2 — Independent `Xyce` vs `ngspice-47` Reference Cross-Check\n\n"
+        md += "| Deck | Cohort | Cross-Check Status | Slot & Detail |\n"
+        md += "| :--- | :---: | :---: | :--- |\n"
+        for d in sorted(decks_meta):
+            coh = "GATE_ONLY" if admissions.get(d) == "GATE_ONLY" else decks_meta[d]
+            if d in disputed:
+                md += f"| `{d}` | `{coh}` | `DISPUTED_REF` | Anchor `ref-a`/`ref-b` disputed |\n"
+                continue
+            xr = [r for r in xyce_rows_all if r["deck_id"] == d]
+            pass_xr = [r for r in xr if r["status"] == "PASS"]
+            wrong_xr = [r for r in xr if r["status"] == "WRONG"]
+            if pass_xr:
+                best = pass_xr[-1]
+                md += f"| `{d}` | `{coh}` | `XYCE_AGREES` | `{best.get('setting')}` passed v0.2 accuracy gate vs `ngspice ref-a` |\n"
+            elif wrong_xr:
+                w = wrong_xr[-1]
+                rsn = (w.get("reason") or "accuracy mismatch").replace("|", "/")
+                md += f"| `{d}` | `{coh}` | `XYCE_NGSPICE_DISCREPANCY` | `{w.get('setting')}` disagreed with `ngspice ref-a` (`{rsn}`; single-voter flag, not auto-dispute) |\n"
+            elif xr:
+                last = xr[-1]
+                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | `{last.get('setting')}`: `{last.get('status')}` |\n"
+            else:
+                md += f"| `{d}` | `{coh}` | `UNAVAILABLE` | No `xyce` observation |\n"
     if page2_tmax:
         md += "\n## Page 2 — Unranked M× TMAX Anchor Diagnostic\n\n"
         for item in page2_tmax:

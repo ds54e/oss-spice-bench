@@ -91,6 +91,14 @@ requiring `>= 1 RC_PEX` and `>= 5×` parasitic sensitivity). Classify ATBS-ADC
 as KNOWN. Retire two redundant older SKY130 KNOWN decks. Cap active decks at
 12 overall and eight per PDK.
 
+- **Dual-Oracle Neutrality & Pre-Frozen `ngspice`-Failed Track**: Eliminate
+  single-engine admission monopoly by running timestep-halving self-convergence
+  on both `ngspice-47` and `Xyce 7.10` (`ngspice` OR `Xyce` + 2nd independent
+  engine agreement admits a deck; unresolved disagreements are reported as
+  `DISPUTED`). Pre-freeze the candidate pool and publish all `ngspice`-failed
+  or `ngspice`-self-disagreeing circuits (including `caravel-ring-osc` and
+  `openfasoc-pmu-6stage`) in a dedicated non-anchor track scored on coverage,
+  accuracy, and wall time (`speedup = N/A` where `ngspice` fails).
 - **Engine #5 candidate: `CyberdyneCorp/ohmic` (`MIT OR Apache-2.0`)** (speed
   plays zero role in selection). Requires full SKY130 + IHP SG13G2 Step 0
   (including `npn13G2`/`npn13G2v` DC Gummel + low-freq AC anchored against DC

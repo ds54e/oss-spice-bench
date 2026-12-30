@@ -753,6 +753,20 @@ class V02RunnerIntegrationTests(unittest.TestCase):
                 for r in r_k1.rows
             ))
 
+            # 6. Page-1 survivorship disclosure + Page-2 Xyce cross-check appendix from Pair-VM rows
+            xy_rows = [
+                {"deck_id": "d-ok", "cohort": "KNOWN", "engine_id": "xyce", "stage": 1, "setting": "reltol-1e-4-np4",
+                 "repeat": 0, "attempt": 1, "status": "PASS", "wall_s": 25.0, "version": "7.10"},
+                {"deck_id": "d-diff", "cohort": "UNSEEN", "engine_id": "xyce", "stage": 1, "setting": "reltol-1e-4-np4",
+                 "repeat": 0, "attempt": 1, "status": "WRONG", "reason": "v(out) peak", "wall_s": 30.0, "version": "7.10"},
+            ]
+            xy_state = {"admissions": {"d-ok": "TIMED_CORE", "d-diff": "TIMED_CORE"}, "deck_cohorts": {"d-ok": "KNOWN", "d-diff": "UNSEEN"}}
+            rep_xy = v2r.render_v02_report_from_rows(xy_rows, xy_state)
+            self.assertIn("Anchor & oracle survivorship disclosure", rep_xy)
+            self.assertIn("`XYCE_AGREES`", rep_xy)
+            self.assertIn("`XYCE_NGSPICE_DISCREPANCY`", rep_xy)
+            self.assertIn("v(out) peak", rep_xy)
+
             # Missing explicit --ref-state MUST raise FileNotFoundError (never silently skip!)
             r_miss = v2r.V02Runner(
                 m, inputs_dir=root, output_dir=out, run_id="miss-ref", instance_id="i-m", boot_id="b-m",
