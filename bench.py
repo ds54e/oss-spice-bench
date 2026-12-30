@@ -1472,23 +1472,37 @@ def main():
     p.add_argument("--runtime", default="podman", choices=("podman", "docker"))
     p.add_argument("--exec-wrapper", type=Path, default=None,
                    help="path to host-owned static osb-exec binary for --protocol v0.2")
+    p.add_argument("--allow-unwrapped-dev", action="store_true",
+                   help="dev-only opt-in to run --protocol v0.2 without --exec-wrapper")
+    p.add_argument("--slots-json", type=Path, default=None,
+                   help="optional JSON file specifying {slots_by_engine, slot_metadata} for --protocol v0.2")
+    p.add_argument("--ref-state", type=Path, default=None,
+                   help="optional shared Reference VM state JSON for --protocol v0.2 Pair VMs")
     args = p.parse_args()
     if args.budget_s <= 0:
         p.error("--budget-s must be positive")
     if args.preflight_refs and not args.ngspice_only_preflight:
         p.error("--preflight-refs requires --ngspice-only-preflight")
     if args.memory_max is None:
-        args.memory_max = memory_bytes("12G") if args.instance_type == "c8a.2xlarge" else DEFAULT_MEMORY
+        args.memory_max = memory_bytes("12G") if (args.instance_type == "c8a.2xlarge" or args.protocol == "v0.2") else DEFAULT_MEMORY
     if args.ngspice_only_preflight and (args.resume or args.report or args.s3_prefix):
         p.error("ngspice preflight requires a separate local run")
     if args.report:
-        print(render_report_markdown(report_rows(args.report, rerun=args.rerun)))
+        if args.protocol == "v0.2":
+            import v02_runner
+            rdir = args.report
+            state_path = rdir / "v02_state.json"
+            state = json.loads(state_path.read_bytes()) if state_path.is_file() else {}
+            v2_rows = [json.loads(fp.read_bytes()) for fp in sorted(rdir.glob("s*.json"))]
+            print(v02_runner.render_v02_report_from_rows(v2_rows, state))
+        else:
+            print(render_report_markdown(report_rows(args.report, rerun=args.rerun)))
         return
     if args.rerun:
         p.error("--rerun requires --report")
     m = json.loads(args.manifest.read_bytes())
-    if fetch.validate_manifest(m) != "FROZEN_READY":
-        p.error("public manifest-freeze-v0.1 required")
+    if fetch.validate_manifest(m, protocol=args.protocol) != "FROZEN_READY":
+        p.error(f"frozen public manifest required for {args.protocol}")
     if not (args.deadline and _valid_id(args.instance) and re.fullmatch("[a-zA-Z0-9_-]+", args.run_id or "")):
         p.error("provide --deadline (Unix epoch), non-empty --instance and --run-id")
     if (args.completed or args.selections or args.cache_url_file) and not args.resume:
@@ -1496,33 +1510,51 @@ def main():
     for setting in args.selections:
         if not re.fullmatch(r"[148]_(klu|sparse)-1e-[345]_(default|cx|ax)", setting):
             p.error("invalid selection")
-    if args.protocol == "v0.2":
-        import host_runner
-        import v02_runner
 
-        sims_root = Path(__file__).resolve().parent / "simulators"
-        specs = {eng: host_runner.load_adapter(sims_root / eng) for eng in args.engines}
-        v2r = v02_runner.V02Runner(
-            m, inputs_dir=args.inputs, output_dir=args.output, run_id=args.run_id,
-            instance_id=args.instance, instance_type=args.instance_type,
-            deadline_epoch=args.deadline, budget_s=args.budget_s, runtime=args.runtime,
-            exec_wrapper_path=args.exec_wrapper, specs=specs,
-            calibrate_fn=calibrate if shutil.which("calib") else None,
-        )
-        try:
-            v2r.run()
-        except v02_runner.V02Deadline:
-            print("v0.2 watchdog margin reached. Resume whole block on a fresh VM.")
-        return
-
-    runner = Runner(args, m)
+    # CRITICAL: --ngspice-only-preflight ALWAYS takes precedence so contestants NEVER touch UNSEEN pre-freeze!
     if args.ngspice_only_preflight:
+        runner = Runner(args, m)
         try:
             if not runner.run():
                 raise SystemExit("ngspice preflight failed")
         except Deadline:
             raise SystemExit("ngspice preflight incomplete at watchdog margin")
         return
+
+    if args.protocol == "v0.2":
+        import host_runner
+        import v02_runner
+
+        sims_root = Path(__file__).resolve().parent / "simulators"
+        specs = {eng: host_runner.load_adapter(sims_root / eng) for eng in args.engines}
+        slots_by_engine = None
+        slot_metadata = None
+        if args.slots_json:
+            sdata = json.loads(args.slots_json.read_bytes())
+            slots_by_engine = sdata.get("slots_by_engine")
+            slot_metadata = sdata.get("slot_metadata")
+        mem_gb = max(1, args.memory_max // (1024**3))
+        v2r = v02_runner.V02Runner(
+            m, manifest_path=args.manifest, inputs_dir=args.inputs, output_dir=args.output,
+            run_id=args.run_id, instance_id=args.instance, instance_type=args.instance_type,
+            deadline_epoch=args.deadline, budget_s=args.budget_s, runtime=args.runtime,
+            exec_wrapper_path=args.exec_wrapper, allow_unwrapped_dev=args.allow_unwrapped_dev,
+            specs=specs, slots_by_engine=slots_by_engine, slot_metadata=slot_metadata,
+            memory_limit=f"{mem_gb}g", resume=args.resume, s3_prefix=args.s3_prefix,
+            ref_state_path=args.ref_state,
+            calibrate_fn=calibrate if shutil.which("calib") else None,
+        )
+        try:
+            v2r.run()
+        except v02_runner.V02Deadline as exc:
+            print(f"v0.2 watchdog margin reached ({exc}). Resume whole block on a fresh VM.")
+            raise SystemExit(2)
+        except v02_runner.V02InfraError as exc:
+            print(f"v0.2 persistent infrastructure failure ({exc}).")
+            raise SystemExit(3)
+        return
+
+    runner = Runner(args, m)
     try:
         runner.run()
     except Deadline:

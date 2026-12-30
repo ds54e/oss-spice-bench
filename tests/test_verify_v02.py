@@ -112,6 +112,11 @@ class VerifyV02ControlsTests(unittest.TestCase):
             v2.score_oscillator_v02(ref, osc(phase=0.37), vectors=["v(clk)"], supply_vectors=["i(vdd)"])["status"],
             "PASS",
         )
+        # Positive control: 5-cycle-aligned windows handle mild in-gate period drift (+0.05%) with pulsed current!
+        self.assertEqual(
+            v2.score_oscillator_v02(ref, osc(phase=0.25, period=1.0005), vectors=["v(clk)"], supply_vectors=["i(vdd)"])["status"],
+            "PASS",
+        )
         # Negative control: +0.3% freq shift fails 1000 ppm gate
         self.assertEqual(v2.score_oscillator_v02(ref, osc(period=1.003), vectors=["v(clk)"])["status"], "WRONG")
         # Negative control: +0.75 pp duty shift fails 0.5 pp gate

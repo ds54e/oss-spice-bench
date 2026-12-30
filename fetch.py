@@ -139,16 +139,24 @@ def cohort_repositories(decks):
     return repos
 
 
-def validate_manifest(m):
-    require(m["schema_version"] == "oss-spice-bench.manifest/1" and
-            bool(re.fullmatch(r"manifest-freeze-v\d+\.\d+(?:\.\d+)?", str(m.get("manifest_tag", "")))) and
-            type(m["frozen"]) is bool, "schema or tag")
-    require(m["accuracy_gates"] == ACCURACY_GATES and m["step0_parity"] == STEP0_PARITY,
-            "frozen numerical gates changed")
+def validate_manifest(m, *, protocol="v0.1"):
+    if protocol == "v0.2":
+        require(m.get("schema_version") == "oss-spice-bench.manifest/2"
+                and bool(re.fullmatch(r"manifest-freeze-v(?:0\.[2-9]|[1-9]\d*\.\d+)(?:\.\d+)?", str(m.get("manifest_tag", ""))))
+                and type(m.get("frozen")) is bool, "v0.2 schema or tag")
+    else:
+        require(m["schema_version"] == "oss-spice-bench.manifest/1"
+                and m["manifest_tag"] == "manifest-freeze-v0.1"
+                and type(m["frozen"]) is bool, "schema or tag")
+        require(m["accuracy_gates"] == ACCURACY_GATES and m["step0_parity"] == STEP0_PARITY,
+                "frozen numerical gates changed")
     pdk = m["pdk"]
     require([pdk[k] for k in ("name", "corner", "temperature_c", "vdd_v", "mc_mm_switch",
                               "mc_pr_switch")] == ["sky130A", "tt", 27, 1.8, 0, 0], "PDK settings")
-    require(m["passives"] == PASSIVES, "passive parity coverage or dimensions changed")
+    if protocol == "v0.1":
+        require(m["passives"] == PASSIVES, "passive parity coverage or dimensions changed")
+    else:
+        require(isinstance(m.get("passives"), dict) and bool(m["passives"]), "v0.2 passives required")
     require(pdk["commit"] == PDK_TAG and pdk["archive_root"] == "sky130A" and
             isinstance(pdk["archives"], list) and
             sorted(x["name"] for x in pdk["archives"]) == ["common.tar.zst", "sky130_fd_pr.tar.zst"],
@@ -164,16 +172,23 @@ def validate_manifest(m):
     for item in osdi["inputs"]:
         require(item["url"] == f'https://raw.githubusercontent.com/ds54e/zams/{osdi["commit"]}/'
                 'crates/zams-osdi/'+OSDI_PATHS[item["name"]], "OSDI source URL")
-    require(sims["xyce"]["status"] == "NOT_TESTED" and sims["zams"]["version"] == "v0.61.0"
-            and sims["zams"]["sha256"] == ZAMS_SHA and sims["ngspice-47"]["sha256"] == NG_SHA,
-            "simulator pin")
-    require(sims["zams"]["commit"] == "v0.61.0" and sims["ngspice-47"]["commit"] == "47" and
-            sims["zams"]["url"] == "https://github.com/ds54e/zams/releases/download/v0.61.0/zams-v0.61.0-linux-x86_64.tar.gz"
-            and sims["ngspice-47"]["url"] == "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz",
-            "release URL or tag")
+    if protocol == "v0.1":
+        require(sims["xyce"]["status"] == "NOT_TESTED" and sims["zams"]["version"] == "v0.61.0"
+                and sims["zams"]["sha256"] == ZAMS_SHA and sims["ngspice-47"]["sha256"] == NG_SHA,
+                "simulator pin")
+        require(sims["zams"]["commit"] == "v0.61.0" and sims["ngspice-47"]["commit"] == "47" and
+                sims["zams"]["url"] == "https://github.com/ds54e/zams/releases/download/v0.61.0/zams-v0.61.0-linux-x86_64.tar.gz"
+                and sims["ngspice-47"]["url"] == "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz",
+                "release URL or tag")
+    else:
+        require(sims["ngspice-47"]["sha256"] == NG_SHA and sims["ngspice-47"]["commit"] == "47",
+                "v0.2 ngspice anchor pin")
     require(set(m["cohorts"]) == GROUPS.keys() and m["selection_criteria"].strip(), "cohorts")
     a, b = (m["cohorts"][key] for key in GROUPS)
-    require(isinstance(a, list) and isinstance(b, list) and len(b) >= len(a) >= 3, "cohort balance")
+    if protocol == "v0.2":
+        require(isinstance(a, list) and isinstance(b, list) and len(a) >= 2 and len(b) >= 3, "v0.2 cohort sizes")
+    else:
+        require(isinstance(a, list) and isinstance(b, list) and len(b) >= len(a) >= 3, "cohort balance")
     require(isinstance(m["rejected_candidates"], list) and
             all(row["reason"].strip() and row["id"].strip() for row in m["rejected_candidates"]),
             "rejection log")
@@ -256,8 +271,9 @@ def render_stimulus(deck, root, text):
                   deck["recipe"]["stimulus"])
 
 
-def verify_staged(m, root, osdi):
+def verify_staged(m, root, osdi=None, *, require_osdi=True):
     """Bind the runtime inputs to the same pins even when staging is separate."""
+    root = Path(root)
     for name, asset in assets(m):
         path = root/name
         require(sha256(path) == asset["sha256"], "stale input: "+name)
@@ -265,7 +281,8 @@ def verify_staged(m, root, osdi):
             text = staged_deck(asset, path)
             require((root/(name+".sp")).read_text() == text, "modified deck: "+name)
     require((root/"sky130A"/TT_LIBRARY).is_file(), "missing TT library")
-    require(Path(osdi).is_file() and Path(osdi).stat().st_size, "missing native OSDI")
+    if require_osdi:
+        require(osdi is not None and Path(osdi).is_file() and Path(osdi).stat().st_size, "missing native OSDI")
 
 
 def download(asset, target):

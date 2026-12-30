@@ -68,7 +68,8 @@
     "campaign_mode": {
       "enum": [
         "CANONICAL_PAIRED",
-        "MINOR_REFRESH"
+        "MINOR_REFRESH",
+        "V02_8VCPU_PAIRED"
       ]
     },
     "pair_id": {
@@ -118,20 +119,28 @@
       ]
     },
     "version": {
-      "type": "string",
-      "minLength": 1
+      "anyOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "null"}
+      ]
     },
     "binary_sha256": {
-      "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+      "anyOf": [
+        {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        {"type": "null"}
+      ]
     },
     "source_sha256": {
-      "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+      "anyOf": [
+        {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        {"type": "null"}
+      ]
     },
     "dockerfile_sha256": {
-      "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+      "anyOf": [
+        {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        {"type": "null"}
+      ]
     },
     "osdi_sha256": {
       "anyOf": [
@@ -145,16 +154,23 @@
       ]
     },
     "argv": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      },
-      "minItems": 1
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        {"type": "null"}
+      ]
     },
     "solver": {
-      "type": "string",
-      "minLength": 1
+      "anyOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "null"}
+      ]
     },
     "threads": {
       "enum": [
@@ -173,7 +189,10 @@
         "global_qualified",
         "oracle",
         "reference",
-        "stage1"
+        "stage1",
+        "gate_only",
+        "default_unseen_gate",
+        "coverage_only"
       ]
     },
     "stage": {
@@ -194,6 +213,10 @@
     "repeat": {
       "type": "integer",
       "minimum": 0
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1
     },
     "solve_s": {
       "anyOf": [
@@ -216,6 +239,33 @@
           "type": "null"
         }
       ]
+    },
+    "outer_wall_s": {
+      "anyOf": [
+        {"type": "number", "minimum": 0},
+        {"type": "null"}
+      ]
+    },
+    "cpu_s": {
+      "anyOf": [
+        {"type": "number", "minimum": 0},
+        {"type": "null"}
+      ]
+    },
+    "effective_cores": {
+      "anyOf": [
+        {"type": "number", "minimum": 0},
+        {"type": "null"}
+      ]
+    },
+    "peak_rss_bytes": {
+      "anyOf": [
+        {"type": "integer", "minimum": 0},
+        {"type": "null"}
+      ]
+    },
+    "exec_wrapper_used": {
+      "type": "boolean"
     },
     "exit_code": {
       "anyOf": [
@@ -258,59 +308,82 @@
       ]
     },
     "memory_peak_bytes": {
-      "type": "integer",
-      "minimum": 0
+      "anyOf": [
+        {"type": "integer", "minimum": 0},
+        {"type": "null"}
+      ]
     },
     "maxrss_bytes": {
-      "type": "integer",
-      "minimum": 0
+      "anyOf": [
+        {"type": "integer", "minimum": 0},
+        {"type": "null"}
+      ]
     },
     "steal_pct": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100
+      "anyOf": [
+        {"type": "number", "minimum": 0, "maximum": 100},
+        {"type": "null"}
+      ]
     },
     "calib_before": {
-      "type": "object",
-      "properties": {
-        "calib_version": { "type": "integer", "minimum": 1 },
-        "pointer_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
-        "l3_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
-        "dram_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
-        "stream_triad_gbs": { "type": "number", "exclusiveMinimum": 0 },
-        "thp": { "type": "string" },
-        "l3_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
-        "dram_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
-        "triad_samples_gbs": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
-        "quick": { "const": false }
-      },
-      "required": [
-        "pointer_chase_ns",
-        "stream_triad_gbs",
-        "quick"
-      ],
-      "additionalProperties": false
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "calib_version": { "type": "integer", "minimum": 1 },
+            "pointer_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+            "l3_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+            "dram_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+            "stream_triad_gbs": { "type": "number", "exclusiveMinimum": 0 },
+            "thp": { "type": "string" },
+            "l3_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+            "dram_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+            "triad_samples_gbs": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+            "quick": { "const": false }
+          },
+          "required": [
+            "pointer_chase_ns",
+            "stream_triad_gbs",
+            "quick"
+          ],
+          "additionalProperties": false
+        },
+        {"type": "null"}
+      ]
     },
     "calib_after": {
-      "type": "object",
-      "properties": {
-        "calib_version": { "type": "integer", "minimum": 1 },
-        "pointer_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
-        "l3_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
-        "dram_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
-        "stream_triad_gbs": { "type": "number", "exclusiveMinimum": 0 },
-        "thp": { "type": "string" },
-        "l3_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
-        "dram_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
-        "triad_samples_gbs": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
-        "quick": { "const": false }
-      },
-      "required": [
-        "pointer_chase_ns",
-        "stream_triad_gbs",
-        "quick"
-      ],
-      "additionalProperties": false
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "calib_version": { "type": "integer", "minimum": 1 },
+            "pointer_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+            "l3_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+            "dram_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+            "stream_triad_gbs": { "type": "number", "exclusiveMinimum": 0 },
+            "thp": { "type": "string" },
+            "l3_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+            "dram_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+            "triad_samples_gbs": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+            "quick": { "const": false }
+          },
+          "required": [
+            "pointer_chase_ns",
+            "stream_triad_gbs",
+            "quick"
+          ],
+          "additionalProperties": false
+        },
+        {"type": "null"}
+      ]
+    },
+    "calib_probes": {
+      "type": "array",
+      "items": {"type": "object"}
+    },
+    "diagnostic_warns": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
     },
     "timing_status": {
       "anyOf": [
@@ -470,6 +543,19 @@
               "boot_id": {"type": "string", "minLength": 1}
             }
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {"const": "PASS"}
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "wall_s": {"type": "number", "exclusiveMinimum": 0}
         }
       }
     },

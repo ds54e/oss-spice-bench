@@ -119,7 +119,7 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
     save_vecs = []
     seen_scale = False
     has_target_print = False
-    target_file_tok = f"file={raw_path}".lower()
+    target_file_exact = f"file={raw_path}"
 
     for idx, line in enumerate(joined):
         if idx == 0:
@@ -140,28 +140,52 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
             save_vecs.extend(stripped.split()[1:])
             continue
         if card == ".print":
-            norm_toks = [t.lower() for t in re.sub(r"\s*=\s*", "=", stripped).split()]
-            if (len(norm_toks) >= 4
-                    and norm_toks[1] == print_kind
-                    and "format=raw" in norm_toks
-                    and target_file_tok in norm_toks):
-                has_target_print = True
+            raw_toks = re.sub(r"\s*=\s*", "=", stripped).split()
+            lower_toks = [t.lower() for t in raw_toks]
+            # Exact case-sensitive file path match on Linux; require >= 1 output vector (len >= 5)
+            file_toks = [t[5:] for t in raw_toks[1:] if t.lower().startswith("file=")]
+            targets_same_file = any(ft == str(raw_path) for ft in file_toks)
+            if targets_same_file:
+                if len(raw_toks) >= 5 and lower_toks[1] == print_kind and "format=raw" in lower_toks:
+                    has_target_print = True
+                    out.append(line)
+                # Strip conflicting non-raw / vectorless .print targeting the same output file
+                continue
         if card == ".op" and analysis == "op" and op_dc_source is not None:
             # Xyce .op does not write SPICE3 raw plots; convert single-point .op to degenerate 1-pt .dc
             continue
         if card in (".opt", ".option", ".options"):
             norm = re.sub(r"\s*=\s*", "=", stripped)
             tokens = norm.split()
+            # Already a Xyce-scoped .options package card (timeint/device/parser/nonlin/lisol)?
+            xyce_pkgs = {"timeint", "device", "parser", "nonlin", "lisol", "output", "parallel", "dist"}
+            if len(tokens) >= 2 and tokens[1].lower() in xyce_pkgs:
+                if tokens[1].lower() == "parser" and any(t.lower().startswith("scale=") for t in tokens[2:]):
+                    if scale_m is not None:
+                        raise SystemExit("double scaling forbidden: deck contains .options parser scale while scale_m is set")
+                    seen_scale = True
+                out.append(line)
+                continue
             kept = [tokens[0]]
+            timeint_opts = []
             for tok in tokens[1:]:
+                tl = tok.lower()
                 m_sc = re.match(r"(?i)^scale=(\S+)$", tok)
                 if m_sc:
                     if scale_m is not None:
                         raise SystemExit("double scaling forbidden: deck contains .option scale while scale_m is set")
                     seen_scale = True
                     out.append(f".options parser scale={m_sc.group(1)}")
+                elif tl.startswith(("reltol=", "abstol=", "method=", "maxord=")):
+                    # Translate bare SPICE3 ref/tolerance options into Xyce .options timeint
+                    timeint_opts.append(tok)
+                elif tl.startswith(("vntol=", "chgtol=")):
+                    # Xyce uses timeint reltol/abstol (no bare vntol/chgtol)
+                    continue
                 else:
                     kept.append(tok)
+            if timeint_opts:
+                out.append(".options timeint " + " ".join(timeint_opts))
             if len(kept) > 1:
                 out.append(" ".join(kept))
             continue
@@ -225,7 +249,19 @@ def main():
     # NOTE: Do NOT pass '-r' — Xyce '-r' overrides .PRINT and dumps EVERY circuit node!
     xyce_argv = ["Xyce", "-hspice-ext", "all", str(adapted)]
     if np_ranks > 1:
-        os.execvp("mpirun", ["mpirun", "--allow-run-as-root", "--bind-to", "core", "-np", str(np_ranks), *xyce_argv])
+        os.execvp(
+            "mpirun",
+            [
+                "mpirun",
+                "--allow-run-as-root",
+                "--use-hwthread-cpus",
+                "--bind-to",
+                "hwthread",
+                "-np",
+                str(np_ranks),
+                *xyce_argv,
+            ],
+        )
     os.execvp("Xyce", xyce_argv)
 
 

@@ -122,7 +122,7 @@ class HostRunnerTests(unittest.TestCase):
         self.assertIn(".print dc format=raw file=/work/out/out.raw i(V1)", op_ad)
         op_nosrc = xy.adapt_deck_for_xyce("t\nI1 0 a 1m\nR1 a 0 1k\n.op\n.end\n")
         self.assertIn(".op", op_nosrc)
-        # Non-exact .print (.raw.bak or format=std) MUST NOT suppress our target RAW .print!
+        # Non-exact .print (.raw.bak, format=std, vectorless, or wrong-case .RAW) MUST NOT suppress our target RAW .print!
         p_bak = xy.adapt_deck_for_xyce(
             "t\n.tran 1n 10n\n.print tran format=raw file=/work/out/out.raw.bak v(a)\n.save v(a)\n.end\n",
             raw_path="/work/out/out.raw",
@@ -133,6 +133,18 @@ class HostRunnerTests(unittest.TestCase):
             raw_path="/work/out/out.raw",
         )
         self.assertIn(".print tran format=raw file=/work/out/out.raw v(a)", p_std)
+        self.assertNotIn("format=std", p_std)
+        p_case = xy.adapt_deck_for_xyce(
+            "t\n.tran 1n 10n\n.print tran format=raw file=/work/out/out.RAW v(a)\n.save v(a)\n.end\n",
+            raw_path="/work/out/out.raw",
+        )
+        self.assertIn(".print tran format=raw file=/work/out/out.raw v(a)", p_case)
+        # Bare SPICE3 ref-a .options translated to Xyce .options timeint
+        ref_ad = xy.adapt_deck_for_xyce(
+            "t\n.options method=trap reltol=3e-5 vntol=1e-6 abstol=1e-12 chgtol=1e-14\n.tran 1n 10n\n.save v(a)\n.end\n",
+            raw_path="/work/out/out.raw",
+        )
+        self.assertIn(".options timeint method=trap reltol=3e-5 abstol=1e-12", ref_ad)
         # Detects .ac and .dc analyses properly (Step-0 parity!)
         ac_ad = xy.adapt_deck_for_xyce("ac\n.ac lin 1 1k 1k\n.save i(vx)\n", raw_path="/work/out/out.raw")
         self.assertIn(".print ac format=raw file=/work/out/out.raw i(vx)", ac_ad)
@@ -170,6 +182,9 @@ class HostRunnerTests(unittest.TestCase):
         self.assertEqual(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "abc"}, outer_wall_s=1.2, rc=0, expected_nonce="abc"), (True, None))
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "wrong"}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "日本語"}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
+        self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "\ud800"}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
+        self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "cpu_s": -1.0}, outer_wall_s=1.2, rc=0)[0])
+        self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "peak_rss_bytes": True}, outer_wall_s=1.2, rc=0)[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 5.0, "exit_code": 0}, outer_wall_s=1.2, rc=0)[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 0.001, "exit_code": 0}, outer_wall_s=5.0, rc=0, max_overhead_s=2.0)[0])

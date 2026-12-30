@@ -109,7 +109,33 @@ cd /opt/osb
 def guest_script(args, checkout, flags, restore=""):
     instance_type = getattr(args, "instance_type", INSTANCE)
     tmpfs, memory = HOSTS[instance_type]
+    protocol = getattr(args, "protocol", "v0.1")
     flags = ["--budget-s", str(watchdog_hours(args)*3600), *flags]
+    if protocol == "v0.2":
+        engines = list(getattr(args, "engines", None) or ["ngspice-47", "zams"])
+        build_cmds = "\n".join(
+            f"docker build -t osb-{shlex.quote(e)}:latest simulators/{shlex.quote(e)}"
+            for e in engines
+        )
+        eng_flags = ["--protocol", "v0.2", "--runtime", "docker", "--exec-wrapper", "/usr/local/bin/osb-exec", "--engines", *engines]
+        return f"""\
+swapoff -a
+mkdir -p /mnt/osb /opt/pdk /sys/fs/cgroup/osb
+mount -t tmpfs -o size={tmpfs} tmpfs /mnt/osb
+{restore}echo +memory > /sys/fs/cgroup/osb/cgroup.subtree_control
+export DEBIAN_FRONTEND=noninteractive
+systemctl mask --now apt-daily.timer apt-daily-upgrade.timer
+systemctl mask --now apt-daily.service apt-daily-upgrade.service unattended-upgrades.service
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y docker.io git gcc zstd python3
+{checkout}echo '{fetch.sha256("manifest.json")}  manifest.json' | sha256sum -c -
+gcc -O2 -Wall -Wextra -Werror -static osb_exec.c -o /usr/local/bin/osb-exec
+gcc -O3 -march=native calib.c -o /usr/local/bin/calib -lm
+python3 fetch.py --fetch --dest /opt/pdk
+{build_cmds}
+iid=$(cat /var/lib/cloud/data/instance-id)
+python3 bench.py --inputs /opt/pdk --output /mnt/osb --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join([*eng_flags, *flags])}
+"""
     return f"""\
 swapoff -a
 mkdir -p /mnt/osb /opt/pdk /sys/fs/cgroup/osb
@@ -530,6 +556,10 @@ def main():
     p.add_argument("--campaign-ledger", type=Path, default=Path("work/campaign-ledger.json"),
                    help="atomic cross-run_id campaign reservation ledger JSON (required for scored launches)")
     p.add_argument("--campaign-id", default=None, help="campaign identifier in --campaign-ledger")
+    p.add_argument("--protocol", choices=("v0.1", "v0.2"), default="v0.1",
+                   help="benchmark protocol epoch (v0.2 runs zero-trust per-engine containers on host)")
+    p.add_argument("--engines", nargs="*", default=["ngspice-47", "zams"],
+                   help="engine adapters to build and run on EC2 host when --protocol v0.2")
     p.add_argument("--vm-cap-usd", type=float, default=v02_protocol.DEFAULT_VM_CAP_USD)
     p.add_argument("--campaign-cap-usd", type=float, default=CAMPAIGN_HARD_CAP)
     args = p.parse_args()

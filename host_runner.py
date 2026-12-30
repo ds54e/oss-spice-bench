@@ -156,7 +156,8 @@ def inspect_container_resources(runtime, cname):
             oom_killed = bool(st.get("OOMKilled", False))
             if "ExitCode" in st:
                 exit_code = int(st["ExitCode"])
-            cg_path = st.get("CgroupPath") or (info.get("HostConfig") or {}).get("CgroupParent")
+            # Strictly inspect THIS container's own CgroupPath ONLY (NEVER fallback to HostConfig.CgroupParent / user.slice!)
+            cg_path = st.get("CgroupPath")
             if cg_path:
                 cg = Path(cg_path)
                 if not cg.is_absolute():
@@ -242,6 +243,27 @@ def load_adapter(adapter_dir, *, image_ref=None, image_digest=None):
     )
 
 
+def resolve_image_digest(runtime, image_ref):
+    """Resolve immutable image digest/ID via runtime inspect (returns str or None)."""
+    try:
+        p = subprocess.run(
+            [runtime, "image", "inspect", image_ref],
+            capture_output=True, text=True, errors="replace", timeout=15,
+        )
+        if p.returncode == 0:
+            data = json.loads(p.stdout)
+            info = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else {})
+            digests = info.get("RepoDigests") or []
+            if digests and isinstance(digests[0], str) and digests[0].strip():
+                return digests[0].strip()
+            img_id = info.get("Id")
+            if isinstance(img_id, str) and img_id.strip():
+                return img_id.strip() if img_id.startswith("sha256:") else f"sha256:{img_id.strip()}"
+    except Exception:
+        pass
+    return None
+
+
 def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=None,
                         threads=1, setting="default", memory_limit=DEFAULT_MEMORY_LIMIT,
                         container_name=None, remove_on_exit=False, cpuset=None,
@@ -255,6 +277,8 @@ def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=
     cmd = [runtime, "run"]
     if remove_on_exit:
         cmd.append("--rm")
+    if runtime == "podman":
+        cmd.extend(["--security-opt", "label=disable"])
     cmd.extend([
         "--network=none",
         f"--cpuset-cpus={cpus}",
@@ -351,7 +375,9 @@ def validate_exec_meta(meta, *, outer_wall_s, rc, max_overhead_s=2.0, expected_n
         return False, "missing or invalid osb-exec metadata"
     if expected_nonce is not None:
         got = meta.get("nonce")
-        if not isinstance(got, str) or not hmac.compare_digest(got.encode("utf-8"), expected_nonce.encode("utf-8")):
+        if (not isinstance(got, str) or not got.isascii()
+                or not isinstance(expected_nonce, str) or not expected_nonce.isascii()
+                or not hmac.compare_digest(got.encode("ascii"), expected_nonce.encode("ascii"))):
             return False, "osb-exec nonce mismatch (possible tampering)"
     ew = meta.get("exec_wall_s")
     if not isinstance(ew, (int, float)) or isinstance(ew, bool) or not math.isfinite(ew) or ew <= 0:
@@ -360,8 +386,17 @@ def validate_exec_meta(meta, *, outer_wall_s, rc, max_overhead_s=2.0, expected_n
         return False, f"exec_wall_s ({ew:.3f}s) exceeds outer_wall_s ({outer_wall_s:.3f}s)"
     if (outer_wall_s - ew) > max_overhead_s:
         return False, f"excessive outer-vs-exec gap ({outer_wall_s - ew:.3f}s > {max_overhead_s:.3f}s)"
-    if meta.get("exit_code") != rc:
+    if isinstance(meta.get("exit_code"), bool) or meta.get("exit_code") != rc:
         return False, f"exec exit_code mismatch ({meta.get('exit_code')} != {rc})"
+    cpu_v = meta.get("cpu_s")
+    if cpu_v is not None and (isinstance(cpu_v, bool) or not isinstance(cpu_v, (int, float)) or not math.isfinite(cpu_v) or cpu_v < 0):
+        return False, "invalid cpu_s in osb-exec meta"
+    pk_v = meta.get("peak_rss_bytes")
+    if pk_v is not None and (isinstance(pk_v, bool) or not isinstance(pk_v, int) or pk_v <= 0):
+        return False, "invalid peak_rss_bytes in osb-exec meta"
+    oom_v = meta.get("cgroup_oom_kill")
+    if oom_v is not None and (isinstance(oom_v, bool) or not isinstance(oom_v, int) or oom_v < -1):
+        return False, "invalid cgroup_oom_kill in osb-exec meta"
     return True, None
 
 
@@ -501,12 +536,14 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                 if read_raw_fn is not None:
                     plot = read_raw_fn(raw_path)
             except OSError as exc:
-                if getattr(exc, "errno", None) == errno.ENOSPC:
-                    status, reason = "INFRA_INVALID", "disk full (ENOSPC)"
-                    wall_s = None
-                else:
-                    # Missing/unreadable out.raw after exit 0 is WRONG (not INFRA_INVALID!)
+                raw_wrong_errnos = {errno.ENOENT, errno.ELOOP, errno.ENXIO, errno.EISDIR, errno.ENOTDIR}
+                if getattr(exc, "errno", None) in raw_wrong_errnos:
+                    # Missing/symlink/special out.raw after exit 0 is simulator WRONG
                     status, reason = "WRONG", str(exc)
+                else:
+                    # Host I/O errors (ENOSPC, EIO, EMFILE, etc.) are INFRA_INVALID
+                    status, reason = "INFRA_INVALID", f"host raw I/O error: {exc}"
+                    wall_s = None
             except Exception as exc:
                 status, reason = "WRONG", str(exc)
             finally:
@@ -514,10 +551,15 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                     raw_path.unlink()
 
         cpu_s = inspected.get("cpu_s")
-        if cpu_s is None and isinstance(exec_meta, dict) and isinstance(exec_meta.get("cpu_s"), (int, float)):
+        if (cpu_s is None and isinstance(exec_meta, dict)
+                and isinstance(exec_meta.get("cpu_s"), (int, float))
+                and not isinstance(exec_meta.get("cpu_s"), bool)):
             cpu_s = float(exec_meta["cpu_s"])
         peak_rss_bytes = inspected.get("peak_rss_bytes")
-        if peak_rss_bytes is None and isinstance(exec_meta, dict) and isinstance(exec_meta.get("peak_rss_bytes"), int) and exec_meta["peak_rss_bytes"] > 0:
+        if (peak_rss_bytes is None and isinstance(exec_meta, dict)
+                and isinstance(exec_meta.get("peak_rss_bytes"), int)
+                and not isinstance(exec_meta.get("peak_rss_bytes"), bool)
+                and exec_meta["peak_rss_bytes"] > 0):
             peak_rss_bytes = int(exec_meta["peak_rss_bytes"])
 
         flags = []

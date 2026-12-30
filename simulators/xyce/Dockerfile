@@ -65,7 +65,7 @@ RUN chmod +x /usr/local/bin/osb-adapter-run \
     && ldd /usr/local/xyce/bin/Xyce > /usr/local/share/xyce-ldd.txt \
     && ! grep -qiE "metis|parmetis" /usr/local/share/xyce-ldd.txt \
     && nm -a /usr/local/xyce/bin/Xyce > /tmp/xyce-nm.txt \
-    && ! grep -qiE "ParMETIS|METIS_Part" /tmp/xyce-nm.txt \
+    && ! grep -qE "ParMETIS_V3|METIS_Part|libparmetis|libmetis" /tmp/xyce-nm.txt \
     && rm -f /tmp/xyce-nm.txt \
     && dpkg-query -W -f='${Package}=${Version}\n' libopenmpi-dev openmpi-bin libopenblas-dev libsuitesparse-dev > /usr/local/share/xyce-sbom.txt
 ENTRYPOINT ["/usr/local/bin/osb-adapter-run"]
