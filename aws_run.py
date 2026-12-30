@@ -69,7 +69,7 @@ def iam_policy(bucket, run_id):
 def manifest_relpath(args):
     raw = getattr(args, "manifest", None) or "manifest.json"
     p = Path(raw)
-    if p.is_absolute() or ".." in p.parts:
+    if p.is_absolute() or ".." in p.parts or "__pycache__" in p.parts or p.suffix in (".pyc", ".pyo"):
         raise ValueError("--manifest must be a repo-relative path without '..'")
     return p.as_posix()
 
@@ -357,10 +357,13 @@ def preflight(args):
                     raise ValueError(f"--slots-json {eng}: slot count must be in 1..{max_k}")
                 if not all(isinstance(x, str) and x.strip() for x in sl) or len(set(sl)) != len(sl):
                     raise ValueError(f"--slots-json {eng}: slots must be unique non-empty strings")
-                if k12_policy and len(sl) == 2 and not tie_breaks.get(eng):
-                    raise ValueError(f"--slots-json {eng}: K=2 requires tie_breaks rationale under local_known_k1_k2")
+                if k12_policy and len(sl) == 2:
+                    tb = tie_breaks.get(eng)
+                    valid_tb = (isinstance(tb, str) and bool(tb.strip())) or (isinstance(tb, dict) and bool(tb))
+                    if not valid_tb:
+                        raise ValueError(f"--slots-json {eng}: K=2 requires non-empty tie_breaks rationale under local_known_k1_k2")
             if getattr(args, "transport", "s3") != "ssh" or not getattr(args, "ngspice_only_preflight", False):
-                if sp.is_absolute() or ".." in sp.parts:
+                if sp.is_absolute() or ".." in sp.parts or "__pycache__" in sp.parts or sp.suffix in (".pyc", ".pyo"):
                     raise ValueError("scored/S3 --slots-json must be a committed repo-relative path")
                 if sp.as_posix() not in freeze_paths:
                     freeze_paths.append(sp.as_posix())

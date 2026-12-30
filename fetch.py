@@ -299,7 +299,7 @@ def passive_families(text):
     # Exclude Magic-generated local wrapper .subckt definitions (e.g. sky130_fd_pr__res_xhigh_po_0p35_6yx8z4_0)
     # whose bodies instantiate the real PDK model family. Match full SPICE tokens so hyphenated wrappers
     # never truncate onto a real PDK family prefix.
-    local_defs = set(re.findall(r"(?m)^\s*\.subckt\s+sky130_fd_pr__((?:res|cap)_[^\s]+)", low))
+    local_defs = set(re.findall(r"(?m)^\s*\.subckt\s+sky130_fd_pr__((?:res|cap)_[^\s\(\),]+)", low))
     return set(re.findall(r"(?<![^\s\(\),])sky130_fd_pr__((?:res|cap)_[^\s\(\),]+)", low)) - local_defs
 
 

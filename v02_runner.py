@@ -265,6 +265,7 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
     selections = state.get("selections") or {}
     admissions = state.get("admissions") or {}
     disputed = set(state.get("disputed_decks") or [])
+    step0_q = set(state.get("step0_quarantined") or {})
     slot_meta = state.get("slot_metadata") or {}
     slots_by_engine = state.get("slots_by_engine") or {}
     deck_tmax_s = state.get("deck_tmax_s") or {}
@@ -331,7 +332,10 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                 and not latest_att_rows
                 and comp_blocks.get((d, eng, latest_s2_att), {}).get("outcome") == "ABORTED"
             )
-            if latest_aborted:
+            if f"{eng}|{adopted}|{d}" in step0_q:
+                st = "QUARANTINED_STEP0"
+                per_deck_status[d][eng] = st
+            elif latest_aborted:
                 comp_pid = comp_blocks[(d, eng, latest_s2_att)].get("pair_id")
                 a_ab = [
                     r for r in rows
@@ -416,8 +420,8 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                 elif decks_meta[d] == "UNSEEN":
                     u_pass += 1
 
-            # Out-of-the-box default check using engine's real default slot (never counts FLAKY as PASS!)
-            if d in active_decks:
+            # Out-of-the-box default check using engine's real default slot (never counts FLAKY or quarantined as PASS!)
+            if d in active_decks and f"{eng}|{def_slot}|{d}" not in step0_q:
                 def_rows = [
                     r for r in rows
                     if r["deck_id"] == d and r["engine_id"] == eng and r["setting"] == def_slot
