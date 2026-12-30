@@ -581,6 +581,28 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             self.assertIn("PASS (1.00×)", rep_3vm)
             self.assertNotIn("INCOMPLETE", rep_3vm)
 
+            # Anchor-first abort consistency: report MUST be byte-identical with or without an orphaned vm-1 row!
+            ab_state = {
+                "selections": {"zams": {"qualified": True, "setting": "default"}},
+                "admissions": {"d-ab": "TIMED_CORE"},
+                "slots_by_engine": {"zams": ["default"]},
+                "deck_cohorts": {"d-ab": "KNOWN"},
+                "completed_blocks": {"d-ab|zams|1": {"pair_id": "p-ab", "outcome": "ABORTED"}},
+            }
+            ab_base_rows = [
+                {"deck_id": "d-ab", "cohort": "KNOWN", "engine_id": "zams", "stage": 1, "setting": "default",
+                 "repeat": 0, "attempt": 1, "status": "PASS", "wall_s": 10.0, "version": "v0.2"},
+                {"deck_id": "d-ab", "cohort": "KNOWN", "engine_id": "ngspice-47", "stage": 2, "setting": "klu-1e-4",
+                 "repeat": 0, "attempt": 1, "pair_id": "p-ab", "status": "FLAKY", "wall_s": 10.0},
+            ]
+            ab_orphan = {"deck_id": "d-ab", "cohort": "KNOWN", "engine_id": "zams", "stage": 2, "setting": "default",
+                         "repeat": 1, "attempt": 1, "pair_id": "p-old-vm1", "status": "PASS", "timing_status": "INVALID", "wall_s": 10.0}
+            rep_ab_clean = v2r.render_v02_report_from_rows(ab_base_rows, ab_state)
+            rep_ab_orphan = v2r.render_v02_report_from_rows([*ab_base_rows, ab_orphan], ab_state)
+            self.assertEqual(rep_ab_clean, rep_ab_orphan)
+            self.assertIn("| `0/1` PASS |", rep_ab_clean)
+            self.assertIn("| FLAKY |", rep_ab_clean)
+
             # Missing explicit --ref-state MUST raise FileNotFoundError (never silently skip!)
             r_miss = v2r.V02Runner(
                 m, inputs_dir=root, output_dir=out, run_id="miss-ref", instance_id="i-m", boot_id="b-m",
