@@ -191,6 +191,7 @@
         "reference",
         "stage1",
         "gate_only",
+        "default_gate",
         "default_unseen_gate",
         "coverage_only"
       ]

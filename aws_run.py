@@ -66,6 +66,22 @@ def iam_policy(bucket, run_id):
          "Resource": f"arn:aws:s3:::{bucket}/runs/{run_id}/*"}]}
 
 
+def manifest_relpath(args):
+    raw = getattr(args, "manifest", None) or "manifest.json"
+    p = Path(raw)
+    if p.is_absolute() or ".." in p.parts:
+        raise ValueError("--manifest must be a repo-relative path without '..'")
+    return p.as_posix()
+
+
+def build_files_for(args):
+    files = list(BUILD_FILES)
+    mrel = manifest_relpath(args)
+    if mrel not in files:
+        files.append(mrel)
+    return tuple(files)
+
+
 def user_data(args, attempt, completed=(), selections=(), cache_url=None):
     """Return the shell body. EC2 transport adds the interpreter directive."""
     hours = watchdog_hours(args)
@@ -85,9 +101,10 @@ def user_data(args, attempt, completed=(), selections=(), cache_url=None):
         restore = f"install -m 600 /dev/null /mnt/osb/cache-url\nprintf '%s' {shlex.quote(cache_url)} > /mnt/osb/cache-url\n"
         cache_path = "/mnt/osb/cache-url" if getattr(args, "protocol", "v0.1") == "v0.2" else "/work/cache-url"
         resume.extend(["--cache-url-file", cache_path])
+    mrel = manifest_relpath(args)
     tag = getattr(args, "manifest_tag", None)
-    if not tag and Path("manifest.json").is_file():
-        tag = json.loads(Path("manifest.json").read_bytes()).get("manifest_tag")
+    if not tag and Path(mrel).is_file():
+        tag = json.loads(Path(mrel).read_bytes()).get("manifest_tag")
     tag = tag or "manifest-freeze-v0.1"
     checkout = f"""git clone --depth 1 --branch {shlex.quote(tag)} {shlex.quote(args.repo)} /opt/osb
 cd /opt/osb
@@ -115,6 +132,7 @@ def guest_script(args, checkout, flags, restore=""):
     instance_type = getattr(args, "instance_type", None) or default_inst
     tmpfs, memory = HOSTS[instance_type]
     flags = ["--budget-s", str(watchdog_hours(args)*3600), *flags]
+    mrel = manifest_relpath(args)
     if protocol == "v0.2":
         if getattr(args, "ngspice_only_preflight", False):
             engines = ["ngspice-47"]
@@ -129,6 +147,17 @@ def guest_script(args, checkout, flags, restore=""):
             eng_flags.append("--ref-only")
         if getattr(args, "ref_state", None):
             eng_flags.extend(["--ref-state", "/home/ubuntu/ref_state.json.gz"])
+        slots_check = ""
+        slots_path = getattr(args, "slots_json", None)
+        if slots_path:
+            sp = Path(slots_path)
+            s_sha = fetch.sha256(sp)
+            if getattr(args, "transport", "s3") == "ssh":
+                guest_slots = "/home/ubuntu/slots.json"
+            else:
+                guest_slots = sp.as_posix()
+            slots_check = f"printf '%s  %s\\n' {shlex.quote(s_sha)} {shlex.quote(guest_slots)} | sha256sum -c -\n"
+            eng_flags.extend(["--slots-json", guest_slots])
         aws_cli_img = "public.ecr.aws/aws-cli/aws-cli:2.24.22@sha256:5e997ad5c46bf820a2d9cfcf107df438d9e6d4a4b93fbc5730ee05f1a0eee925"
         return f"""\
 swapoff -a
@@ -144,14 +173,15 @@ cid=$(docker create {aws_cli_img})
 docker cp "$cid:/usr/local/aws-cli" /usr/local/aws-cli
 docker rm -f "$cid"
 ln -sf /usr/local/aws-cli/v2/current/bin/aws /usr/local/bin/aws && aws --version
-{checkout}echo '{fetch.sha256("manifest.json")}  manifest.json' | sha256sum -c -
-gcc -O2 -Wall -Wextra -Werror -static osb_exec.c -o /usr/local/bin/osb-exec
+{checkout}printf '%s  %s\\n' {shlex.quote(fetch.sha256(mrel))} {shlex.quote(mrel)} | sha256sum -c -
+{slots_check}gcc -O2 -Wall -Wextra -Werror -static osb_exec.c -o /usr/local/bin/osb-exec
 gcc -O3 -march=native calib.c -o /usr/local/bin/calib -lm
-python3 fetch.py --fetch --protocol v0.2 --dest /opt/pdk
+python3 fetch.py --fetch --protocol v0.2 --manifest {shlex.quote(mrel)} --dest /opt/pdk
 {build_cmds}
 iid=$(cat /var/lib/cloud/data/instance-id)
-python3 bench.py --inputs /opt/pdk --output /mnt/osb --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join([*eng_flags, *flags])}
+python3 bench.py --manifest {shlex.quote(mrel)} --inputs /opt/pdk --output /mnt/osb --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join([*eng_flags, *flags])}
 """
+    m_flag = "" if mrel == "manifest.json" else f" --manifest {shlex.quote(mrel)}"
     return f"""\
 swapoff -a
 mkdir -p /mnt/osb /opt/pdk /sys/fs/cgroup/osb
@@ -162,12 +192,12 @@ systemctl mask --now apt-daily.timer apt-daily-upgrade.timer
 systemctl mask --now apt-daily.service apt-daily-upgrade.service unattended-upgrades.service
 apt-get -o DPkg::Lock::Timeout=300 update
 apt-get -o DPkg::Lock::Timeout=300 install -y docker.io git
-{checkout}echo '{fetch.sha256("manifest.json")}  manifest.json' | sha256sum -c -
-python3 fetch.py --check-only
+{checkout}echo '{fetch.sha256(mrel)}  {mrel}' | sha256sum -c -
+python3 fetch.py --check-only{m_flag}
 docker build -t osb .
-docker run --rm -v /opt/pdk:/pdk osb python3 fetch.py --fetch --dest /pdk
+docker run --rm -v /opt/pdk:/pdk osb python3 fetch.py --fetch{m_flag} --dest /pdk
 iid=$(cat /var/lib/cloud/data/instance-id)
-docker run --rm --cgroupns=host -v /sys/fs/cgroup/osb:/delegated:rw -v /opt/pdk:/pdk:ro -v /mnt/osb:/work osb python3 bench.py --inputs /pdk --output /work --cgroup /delegated --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join(flags)}
+docker run --rm --cgroupns=host -v /sys/fs/cgroup/osb:/delegated:rw -v /opt/pdk:/pdk:ro -v /mnt/osb:/work osb python3 bench.py{m_flag} --inputs /pdk --output /work --cgroup /delegated --instance "$iid" --deadline "$deadline" --run-id {args.run_id} --instance-type {instance_type} --memory-max {memory} {shlex.join(flags)}
 """
 
 
@@ -285,26 +315,45 @@ def preflight(args):
     if any(x.startswith("REQUIRED") for x in (args.ami, args.security_group, args.subnet)):
         raise ValueError("provide --ami, --security-group and --subnet")
     if not args.kill_test:
-        manifest = json.loads(Path("manifest.json").read_bytes())
+        mrel = manifest_relpath(args)
+        manifest = json.loads(Path(mrel).read_bytes())
         protocol = getattr(args, "protocol", "v0.1")
         if fetch.validate_manifest(manifest, protocol=protocol) != "FROZEN_READY":
             raise ValueError(f"cannot launch an unfrozen {protocol} benchmark")
         req_tag = getattr(args, "manifest_tag", None)
         if req_tag and req_tag != manifest["manifest_tag"]:
-            raise ValueError(f"--manifest-tag {req_tag!r} does not match manifest.json {manifest['manifest_tag']!r}")
+            raise ValueError(f"--manifest-tag {req_tag!r} does not match {mrel} {manifest['manifest_tag']!r}")
+        freeze_paths = list(build_files_for(args)) + list(BUILD_DIRS)
+        slots_path = getattr(args, "slots_json", None)
+        if slots_path is not None:
+            sp = Path(slots_path)
+            if not sp.is_file():
+                raise ValueError(f"missing --slots-json file: {sp}")
+            sdata = json.loads(sp.read_bytes())
+            smap = sdata.get("slots_by_engine")
+            if not isinstance(smap, dict) or not smap:
+                raise ValueError("--slots-json requires non-empty slots_by_engine")
+            for eng, sl in smap.items():
+                if not isinstance(sl, list) or not (1 <= len(sl) <= 4):
+                    raise ValueError(f"--slots-json {eng}: slot count must be in 1..4")
+            if not getattr(args, "ngspice_only_preflight", False):
+                if sp.is_absolute() or ".." in sp.parts:
+                    raise ValueError("scored --slots-json must be a committed repo-relative path")
+                if sp.as_posix() not in freeze_paths:
+                    freeze_paths.append(sp.as_posix())
         if getattr(args, "transport", "s3") == "ssh":
             if not args.ssh_key.is_file():
                 raise ValueError("missing SSH identity file")
             if getattr(args, "ref_state", None) and not Path(args.ref_state).is_file():
                 raise ValueError("missing --ref-state file")
             if not args.ngspice_only_preflight:
-                verify_public_freeze_tag(args.repo, manifest["manifest_tag"], (*BUILD_FILES, *BUILD_DIRS))
+                verify_public_freeze_tag(args.repo, manifest["manifest_tag"], tuple(freeze_paths))
             return
         if getattr(args, "ref_state", None):
             raise ValueError("--ref-state requires --transport ssh")
         if not fetch.https(args.repo) or args.profile.startswith("REQUIRED"):
             raise ValueError("provide --repo and --profile")
-        verify_public_freeze_tag(args.repo, manifest["manifest_tag"], (*BUILD_FILES, *BUILD_DIRS))
+        verify_public_freeze_tag(args.repo, manifest["manifest_tag"], tuple(freeze_paths))
         role, = aws("iam", "get-instance-profile", "--instance-profile-name",
                     args.profile)["InstanceProfile"]["Roles"]
         name = role["RoleName"]
@@ -373,7 +422,7 @@ def presign(uri, *, expires_in=3600):
 def resume_cache(args, label, keys):
     """One signed index keeps individual GET URLs out of EC2's 16 KiB user data."""
     prefix = f"runs/{args.run_id}/"
-    digest = fetch.sha256("manifest.json")
+    digest = fetch.sha256(manifest_relpath(args))
     available = {}
     protocol = getattr(args, "protocol", "v0.1")
     for key in keys:
@@ -428,6 +477,9 @@ def ssh_campaign(args, instance, archive, script):
     if getattr(args, "ref_state", None):
         subprocess.run(["scp", *options, str(args.ref_state), host+":/home/ubuntu/ref_state.json.gz"],
                        check=True, timeout=120)
+    if getattr(args, "slots_json", None):
+        subprocess.run(["scp", *options, str(args.slots_json), host+":/home/ubuntu/slots.json"],
+                       check=True, timeout=120)
     # Keep the VM running for retrieval even when preflight or a scored run fails.
     try:
         subprocess.run(["ssh", *options, host, "sudo -n bash -s"], input=script, text=True,
@@ -472,7 +524,7 @@ def execute_ssh(args):
     request = launch_request(args, user_data(args, "vm-1"))
     with tempfile.TemporaryDirectory(dir=".") as tmp:
         archive = Path(tmp).resolve()/"osb.tar.gz"
-        bundle_build_inputs(archive, BUILD_FILES, BUILD_DIRS)
+        bundle_build_inputs(archive, build_files_for(args), BUILD_DIRS)
         ledger = getattr(args, "campaign_ledger", None)
         if not getattr(args, "ngspice_only_preflight", False) and not ledger:
             raise ValueError("--campaign-ledger is required for scored SSH launches")
@@ -584,6 +636,8 @@ def main():
     for name in ("ami", "subnet", "security-group", "profile", "repo"):
         p.add_argument("--"+name, default="REQUIRED-"+name)
     p.add_argument("--max-budget-usd", type=float, default=25.0)
+    p.add_argument("--manifest", default="manifest.json",
+                   help="repo-relative manifest JSON path (default manifest.json)")
     p.add_argument("--manifest-tag", default=None, help="override manifest freeze tag for git clone checkout")
     p.add_argument("--pair-tag", default=None, help="optional per-pair EC2 tag for parallel Pair-VM isolation")
     p.add_argument("--campaign-ledger", type=Path, default=Path("work/campaign-ledger.json"),
@@ -597,6 +651,8 @@ def main():
                    help="Shared Reference VM mode for --protocol v0.2 (exports ref_state.json.gz)")
     p.add_argument("--ref-state", type=Path, default=None,
                    help="local ref_state.json(.gz) to copy to SSH Pair VM for --protocol v0.2")
+    p.add_argument("--slots-json", type=Path, default=None,
+                   help="frozen slots_by_engine JSON file (K=1..4) to verify & forward for --protocol v0.2")
     p.add_argument("--vm-cap-usd", type=float, default=v02_protocol.DEFAULT_VM_CAP_USD)
     p.add_argument("--campaign-cap-usd", type=float, default=CAMPAIGN_HARD_CAP)
     args = p.parse_args()

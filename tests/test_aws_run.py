@@ -511,5 +511,25 @@ class SSH(unittest.TestCase):
             args_s3_ref = SimpleNamespace(**{**vars(args), "ref_state": ref_st})
             with self.assertRaisesRegex(ValueError, "--ref-state requires --transport ssh"):
                 a.preflight(args_s3_ref)
+            # --slots-json validated, sha256sum checked & forwarded in guest_script!
+            slots_f = self.root / "slots.json"
+            slots_f.write_text(json.dumps({"slots_by_engine": {"zams": ["vx"], "xyce": ["reltol-1e-4-np4"]}}))
+            args_slots = SimpleNamespace(**{**vars(args_ssh), "slots_json": slots_f})
+            a.preflight(args_slots)
+            sl_script = a.ssh_script(args_slots)
+            self.assertIn("--slots-json /home/ubuntu/slots.json", sl_script)
+            self.assertIn(a.fetch.sha256(slots_f), sl_script)
+            subprocess.run(["bash", "-n"], input=sl_script, text=True, check=True)
+            # --manifest manifest_v02.json forwarded to fetch.py, bench.py & build_files_for!
+            mf2 = self.root / "manifest_v02.json"
+            mf2.write_text(json.dumps(m))
+            args_m2 = SimpleNamespace(**{**vars(args_ssh), "manifest": "manifest_v02.json"})
+            a.preflight(args_m2)
+            m2_script = a.ssh_script(args_m2)
+            self.assertIn("--manifest manifest_v02.json", m2_script)
+            self.assertIn("manifest_v02.json", a.build_files_for(args_m2))
+            subprocess.run(["bash", "-n"], input=m2_script, text=True, check=True)
+            with self.assertRaisesRegex(ValueError, "repo-relative"):
+                a.manifest_relpath(SimpleNamespace(manifest="../escape.json"))
         finally:
             os.chdir(old)

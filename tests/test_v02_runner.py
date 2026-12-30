@@ -628,6 +628,69 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             self.assertIn("| FLAKY |", rep_ab2)
             self.assertNotIn("PASS (NOISY)", rep_ab2)
 
+    def test_k1_tuned_slot_decoupled_default_gate_slots_sha_resume_and_local_wrapper_passives(self):
+        # 1. fetch.passive_families ignores Magic local .subckt wrappers while preserving real PDK models
+        sample = (
+            ".subckt sky130_fd_pr__res_xhigh_po_0p35_6yx8z4_0 a b sub\n"
+            "Xr1 a b sub sky130_fd_pr__res_xhigh_po_0p35 w=0.35 l=10\n"
+            ".ends\n"
+            "X1 n1 n2 0 sky130_fd_pr__res_xhigh_po_0p35_6yx8z4_0\n"
+        )
+        self.assertEqual(fetch.passive_families(sample), {"res_xhigh_po_0p35"})
+
+        # 2. K=1 tuned-only ('vx') MUST run independent Default Gate on KNOWN+UNSEEN+GATE_ONLY and NEVER credit 'vx' as default!
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "in"
+            out = Path(tmp) / "out"
+            root.mkdir()
+            out.mkdir()
+            m = self._make_manifest(root)
+            wrapper = Path(tmp) / "osb-exec"
+            wrapper.write_bytes(b"ELF")
+            specs = {
+                eng: hr.AdapterSpec(
+                    engine_id=eng, adapter_version="v0.2", license_engine="Apache-2.0",
+                    model_backend="test", supports_threads=(8,), supports_pdks=("sky130A",),
+                    directory=root, image_ref=f"osb-{eng}:test", image_digest="sha256:test",
+                )
+                for eng in ("ngspice-47", "zams")
+            }
+
+            def run_fn(spec, deck_path, *, setting="default", **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                # Make Zams 'default' CRASH on every circuit while 'vx' PASSes!
+                if spec.engine_id == "zams" and setting == "default":
+                    return {"status": "CRASH", "reason": "default fails", "wall_s": 1.0, "exit_code": 1, "timed_out": False, "steal_pct": 0.0}, None
+                return {"status": None, "reason": None, "wall_s": 20.0, "outer_wall_s": 20.1, "cpu_s": 80.0, "effective_cores": 4.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            r_k1 = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="k1-only", instance_id="i1", boot_id="b1",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["vx"]},
+                run_container_fn=run_fn,
+            )
+            r_k1.run()
+            rep = (r_k1.out / "report.md").read_text()
+            self.assertIn("`vx`", rep)
+            # Default Gate MUST be 0/6 PASS (never falsely credited from 'vx'!)
+            self.assertIn("| `0/6` PASS |", rep)
+            self.assertIn("author-selected (local KNOWN, no external RFC; open PR window)", rep)
+            # All 6 decks received default_gate rows!
+            dg_decks = {r["deck_id"] for r in r_k1.rows if r["engine_id"] == "zams" and r["role"] == "default_gate"}
+            self.assertEqual(len(dg_decks), 6)
+
+            # 3. Resume with changed slots_by_engine MUST fail closed!
+            with self.assertRaisesRegex(ValueError, "slots_sha256"):
+                v2r.V02Runner(
+                    m, inputs_dir=root, output_dir=out, run_id="k1-only", instance_id="i2", boot_id="b2",
+                    exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                    resume=True, specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["ax"]},
+                    run_container_fn=run_fn,
+                )
+
             # Missing explicit --ref-state MUST raise FileNotFoundError (never silently skip!)
             r_miss = v2r.V02Runner(
                 m, inputs_dir=root, output_dir=out, run_id="miss-ref", instance_id="i-m", boot_id="b-m",

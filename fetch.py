@@ -295,7 +295,11 @@ def rewrite_openram(text):
 def passive_families(text):
     active = "\n".join(line.split("$ ", 1)[0].split(";", 1)[0] for line in text.splitlines()
                        if not line.lstrip().startswith("*"))
-    return set(re.findall(r"sky130_fd_pr__((?:res|cap)_\w+)", active.lower()))
+    low = active.lower()
+    # Exclude Magic-generated local wrapper .subckt definitions (e.g. sky130_fd_pr__res_xhigh_po_0p35_6yx8z4_0)
+    # whose bodies instantiate the real PDK model family.
+    local_defs = set(re.findall(r"(?m)^\s*\.subckt\s+sky130_fd_pr__((?:res|cap)_\w+)\b", low))
+    return set(re.findall(r"sky130_fd_pr__((?:res|cap)_\w+)", low)) - local_defs
 
 
 def staged_deck(deck, path):

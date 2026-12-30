@@ -47,7 +47,18 @@ def main():
         deck_path.write_text(adapted_text)
 
     os.environ["RAYON_NUM_THREADS"] = str(args.threads)
-    os.execvp("ohmic", ["ohmic", "run", "-o", str(args.raw), "-f", "raw", str(deck_path)])
+    # --dialect ngspice-hs provides SKY130 HSPICE-A compatibility symmetric with ngspice 'set ngbehavior=hsa'
+    os.execvp(
+        "ohmic",
+        [
+            "ohmic", "run",
+            "-d", "ngspice-hs",
+            "-j", str(args.threads),
+            "-o", str(args.raw),
+            "-f", "raw",
+            str(deck_path),
+        ],
+    )
 
 
 if __name__ == "__main__":

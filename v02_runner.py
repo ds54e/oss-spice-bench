@@ -43,7 +43,24 @@ DEFAULT_SLOTS_V02 = {
     "sansho": ["default", "reltol-1e-4", "reltol-1e-5", "gear-1e-4"],
     "sumac": ["default", "reltol-1e-4", "reltol-1e-5", "gear-1e-4"],
 }
-NONLINEAR_RES_FD_FAMILIES = ("res_high_po_0p35", "res_high_po")
+ENGINE_DEFAULT_SLOT = {
+    "ngspice-47": "klu-1e-3",
+    "zams": "default",
+    "xyce": "default-np1",
+    "ohmic": "default",
+    "sansho": "default",
+    "sumac": "default",
+}
+
+
+def default_slot_for(eng):
+    """Canonical out-of-the-box default slot per engine (decoupled from slots_by_engine[0])."""
+    return ENGINE_DEFAULT_SLOT.get(eng, "default")
+NONLINEAR_RES_FD_PREFIXES = ("res_high_po", "res_xhigh_po")
+
+
+def _is_nonlinear_res_fd_family(fam):
+    return str(fam).startswith(NONLINEAR_RES_FD_PREFIXES)
 
 
 class V02Deadline(Exception):
@@ -279,7 +296,7 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
     per_deck_status = {d: {} for d in sorted(decks_meta)}
     for eng in engines:
         sel = selections.get(eng) or {}
-        def_slot = (slots_by_engine.get(eng) or DEFAULT_SLOTS_V02.get(eng) or ["default"])[0]
+        def_slot = (state.get("default_slots") or {}).get(eng) or default_slot_for(eng)
         adopted = sel.get("setting") if sel.get("qualified") else def_slot
         k_pass = u_pass = def_pass = 0
         k_ratios, u_ratios = [], []
@@ -461,6 +478,12 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
         deck_matrix.append({"deck_id": d, "cohort": coh, "statuses": per_deck_status[d]})
 
     md = proto.render_v02_scoreboard_markdown(summary_rows, deck_matrix, campaign_id=campaign_id)
+    sel_origin = state.get("selection_origin") or "author-selected (local KNOWN, no external RFC; open PR window)"
+    slots_sha = state.get("slots_sha256")
+    md += f"\n> **Selection provenance**: {sel_origin}"
+    if slots_sha:
+        md += f" (`slots_sha256={slots_sha[:16]}…`)"
+    md += "\n"
     if page2_tmax:
         md += "\n## Page 2 — Unranked M× TMAX Anchor Diagnostic\n\n"
         for item in page2_tmax:
@@ -530,12 +553,20 @@ class V02Runner:
             self.dockerfile_sha256[eng] = fetch.sha256(dfp) if dfp.is_file() else None
 
         self.slots_by_engine = {
-            eng: list((slots_by_engine or DEFAULT_SLOTS_V02).get(eng, ["default"]))
+            eng: list((slots_by_engine or DEFAULT_SLOTS_V02).get(eng, [default_slot_for(eng)]))
             for eng in self.specs
         }
+        self.default_slots = {eng: default_slot_for(eng) for eng in self.specs}
         for eng, sl in self.slots_by_engine.items():
-            if len(sl) > 4:
-                raise ValueError(f"{eng}: K=4 slot cap exceeded ({len(sl)})")
+            if not (1 <= len(sl) <= 4):
+                raise ValueError(f"{eng}: K slot count must be in 1..4 (got {len(sl)})")
+        self.slots_sha256 = hashlib.sha256(
+            json.dumps(
+                {"slots_by_engine": self.slots_by_engine, "default_slots": self.default_slots},
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        self.selection_origin = "author-selected (local KNOWN, no external RFC; open PR window)"
         self.slot_metadata = dict(slot_metadata or {})
         self.calibrate_fn = calibrate_fn
         self.run_container_fn = run_container_fn or hr.run_container_once
@@ -621,6 +652,9 @@ class V02Runner:
             "fd_oracle_disputed": sorted(self.fd_oracle_disputed),
             "selections": self.selections,
             "slots_by_engine": self.slots_by_engine,
+            "default_slots": self.default_slots,
+            "slots_sha256": self.slots_sha256,
+            "selection_origin": self.selection_origin,
             "stage1_status": {f"{e}|{s}|{d}": v for (e, s, d), v in self.stage1_status.items()},
             "step0_quarantined": {f"{e}|{s}|{d}": v for (e, s, d), v in self.step0_quarantined.items()},
             "engine_highz_failed": {f"{e}|{s}": v for (e, s), v in self.engine_highz_failed.items()},
@@ -642,6 +676,8 @@ class V02Runner:
             data = json.loads(st_path.read_bytes())
             if data.get("run_id") != self.run_id or data.get("manifest_sha256") != self.manifest_sha256:
                 raise ValueError("v02 resume state manifest/run_id mismatch")
+            if data.get("slots_sha256") != self.slots_sha256:
+                raise ValueError("v02 resume state slots_sha256 missing or mismatch")
             self.admissions.update(data.get("admissions") or {})
             self.anchor_walls_8t.update(data.get("anchor_walls_8t") or {})
             self.disputed_decks.update(data.get("disputed_decks") or [])
@@ -820,7 +856,7 @@ class V02Runner:
         """Compute signed DC central FD dI/dV (h=1 mV & 0.5 mV) on anchor; mark disputed on any failure."""
         oracles = {}
         for fam, params in passives.items():
-            if fam not in NONLINEAR_RES_FD_FAMILIES:
+            if not _is_nonlinear_res_fd_family(fam):
                 continue
             pts = {}
             for tag, vb in (("p1", 1.001), ("m1", 0.999), ("p05", 1.0005), ("m05", 0.9995)):
@@ -896,7 +932,8 @@ class V02Runner:
         for eng in self.specs:
             if eng == ANCHOR_ENGINE:
                 continue
-            for slot in self.slots_by_engine[eng]:
+            step0_slots = list(dict.fromkeys([*self.slots_by_engine[eng], self.default_slots[eng]]))
+            for slot in step0_slots:
                 self.guard(60)
                 res_hz, plot_hz, _ = self._invoke(eng, v2.highz_charge_hold_deck(), setting=slot, timeout_s=60)
                 hz_ev = (
@@ -1005,7 +1042,7 @@ class V02Runner:
             # Independent multi-engine cross-check (ONLY xyce & ohmic; zams NEVER votes!)
             ind_refs = {}
             for voter in sorted(v2.INDEPENDENT_REF_VOTERS):
-                v_slot = self.slots_by_engine.get(voter, ["default"])[0] if voter in self.specs else None
+                v_slot = self.default_slots.get(voter, default_slot_for(voter)) if voter in self.specs else None
                 if voter in self.specs and (voter, v_slot, d["id"]) not in self.step0_quarantined:
                     self.guard(REFERENCE_TIMEOUT_S)
                     txt_v = build_deck_text_v02(d, self.root, ref_mode="ref-a",
@@ -1166,11 +1203,46 @@ class V02Runner:
             )
             self._save_state(decks)
 
+    def _run_independent_default_gates(self, active_decks):
+        """Run 1-shot untimed Default Gate across KNOWN+UNSEEN+GATE_ONLY whenever default != adopted/already-run."""
+        contestants = [e for e in self.specs if e != ANCHOR_ENGINE]
+        for d in active_decks:
+            a8 = self.anchor_walls_8t[d["id"]]
+            is_gate = self.admissions.get(d["id"]) == "GATE_ONLY"
+            t_lim = proto.timeouts_v02(a8, gate_only=is_gate)["timeout_s"]
+            for eng in contestants:
+                def_slot = self.default_slots[eng]
+                sel = self.selections.get(eng, {})
+                adopted = sel["setting"] if sel.get("qualified") else def_slot
+                # Skip when default IS the adopted slot (already covered by Stage-1 / Stage-2 / gate_only / coverage_only)
+                if adopted == def_slot:
+                    continue
+                # Reuse any existing Stage-1 or Stage-2 or prior default_gate row for (deck, eng, def_slot)
+                if any(
+                    r["deck_id"] == d["id"] and r["engine_id"] == eng and r["setting"] == def_slot
+                    for r in self.rows
+                ):
+                    continue
+                if (eng, def_slot, d["id"]) in self.step0_quarantined:
+                    self._emit_row(
+                        d, eng, stage=1, role="default_gate", setting=def_slot,
+                        repeat=0, block=0, order=0, res=None, status="QUARANTINED_STEP0",
+                        reason=self.step0_quarantined[(eng, def_slot, d["id"])],
+                        ref_info=self.refs[d["id"]][1],
+                    )
+                    continue
+                self._gate_with_confirmation(
+                    d, eng, def_slot, stage=1, role="default_gate", timeout_s=t_lim, allow_confirm=False,
+                )
+
     def run_paired_stage2(self, decks):
         """Stage-2 Single-Row AB/BA/BA/AB (n=4 + 1 warmup), UNSEEN Gate, COVERAGE_ONLY, 1x NOISY retry."""
         timed_decks = [d for d in decks if self.admissions.get(d["id"]) == "TIMED_CORE"]
         gate_only_decks = [d for d in decks if self.admissions.get(d["id"]) == "GATE_ONLY"]
         contestants = [e for e in self.specs if e != ANCHOR_ENGINE]
+
+        # Independent untimed Default Gate loop (KNOWN + UNSEEN + GATE_ONLY), completely decoupled from chosen!
+        self._run_independent_default_gates(timed_decks + gate_only_decks)
 
         for d in timed_decks:
             a8 = self.anchor_walls_8t[d["id"]]
@@ -1180,7 +1252,7 @@ class V02Runner:
             for eng in contestants:
                 sel = self.selections.get(eng, {})
                 qualified = bool(sel.get("qualified"))
-                chosen = sel["setting"] if qualified else self.slots_by_engine[eng][0]
+                chosen = sel["setting"] if qualified else self.default_slots[eng]
 
                 if (eng, chosen, d["id"]) in self.step0_quarantined:
                     rk_q = (d["id"], eng, chosen, self._engine_threads(eng), 2, None, 0, 1, "global_qualified" if qualified else "coverage_only")
@@ -1204,13 +1276,6 @@ class V02Runner:
                 # On KNOWN: NEVER resurrect a deck that failed Stage-1!
                 if d["cohort"] == "KNOWN" and self.stage1_status.get((eng, chosen, d["id"])) != "PASS":
                     continue
-
-                # Out-of-the-box default n=1 Gate on UNSEEN if default did not win selection
-                def_slot = self.slots_by_engine[eng][0]
-                if d["cohort"] == "UNSEEN" and chosen != def_slot and (eng, def_slot, d["id"]) not in self.step0_quarantined:
-                    rk_def = (d["id"], eng, def_slot, self._engine_threads(eng), 1, None, 0, 1, "default_unseen_gate")
-                    if rk_def not in self.done_keys:
-                        self._gate_with_confirmation(d, eng, def_slot, stage=1, role="default_unseen_gate", timeout_s=t_s)
 
                 # On UNSEEN: run 1-shot independent Gate BEFORE entering ABBA (preserves deterministic CRASH/WRONG!)
                 if d["cohort"] == "UNSEEN":
@@ -1387,7 +1452,7 @@ class V02Runner:
             for eng in contestants:
                 sel = self.selections.get(eng, {})
                 qualified = bool(sel.get("qualified"))
-                chosen = sel["setting"] if qualified else self.slots_by_engine[eng][0]
+                chosen = sel["setting"] if qualified else self.default_slots[eng]
                 rk_g = (d["id"], eng, chosen, self._engine_threads(eng), 2, None, 0, 1, "gate_only")
                 if rk_g in self.done_keys:
                     continue

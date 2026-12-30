@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-# Zams container recipe (v0.1.2 baseline pins v0.61.0 for A/A parity; updated at v0.2 freeze).
+# Zams container recipe (v0.2 pins latest public stable release v0.67.0).
 # Reproducibly fetches public release binary and builds ECL-2.0 bsim4_ecl.osdi from SHA-256-pinned sources.
 FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates curl gcc g++ make python3 git binutils \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-RUN curl -fLsS --retry 3 https://github.com/ds54e/zams/releases/download/v0.61.0/zams-v0.61.0-linux-x86_64.tar.gz -o zams.tgz \
-    && echo "0f04b95c5cb205af9e65a942e43b5d669e171cbc8ede048e9e420278f21540d5  zams.tgz" | sha256sum --check --strict - \
+RUN curl -fLsS --retry 3 https://github.com/ds54e/zams/releases/download/v0.67.0/zams-v0.67.0-linux-x86_64.tar.gz -o zams.tgz \
+    && echo "e76f43c29b4a63b481146c23315b3070a3120cb2fe899113c5adc11a38c70277  zams.tgz" | sha256sum --check --strict - \
     && tar xzf zams.tgz zams && install -m755 zams /usr/local/bin/zams \
     && rm -f zams zams.tgz
 RUN curl -fLsS --retry 3 https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47.tar.gz -o ng.tgz \
