@@ -17,8 +17,7 @@ RUN git init -q ohmic && git -C ohmic fetch --depth=1 https://github.com/Cyberdy
     && git -C ohmic checkout -q FETCH_HEAD \
     && test "$(git -C ohmic rev-parse HEAD)" = "${OHMIC_COMMIT}" \
     && cd ohmic \
-    && LOCK_FLAG=""; if [ -f Cargo.lock ]; then LOCK_FLAG="--locked"; fi \
-    && RUSTFLAGS="-C target-cpu=native" CARGO_BUILD_JOBS=4 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release ${LOCK_FLAG} --bin ohmic \
+    && RUSTFLAGS="-C target-cpu=native" CARGO_BUILD_JOBS=4 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release --locked --bin ohmic \
     && install -m 0755 target/release/ohmic /usr/local/bin/ohmic \
     && rm -rf /src/ohmic /usr/local/cargo/registry /usr/local/cargo/git
 

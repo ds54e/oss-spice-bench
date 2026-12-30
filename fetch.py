@@ -141,7 +141,8 @@ def cohort_repositories(decks):
 
 def validate_manifest(m):
     require(m["schema_version"] == "oss-spice-bench.manifest/1" and
-            m["manifest_tag"] == "manifest-freeze-v0.1" and type(m["frozen"]) is bool, "schema or tag")
+            bool(re.fullmatch(r"manifest-freeze-v\d+\.\d+(?:\.\d+)?", str(m.get("manifest_tag", "")))) and
+            type(m["frozen"]) is bool, "schema or tag")
     require(m["accuracy_gates"] == ACCURACY_GATES and m["step0_parity"] == STEP0_PARITY,
             "frozen numerical gates changed")
     pdk = m["pdk"]

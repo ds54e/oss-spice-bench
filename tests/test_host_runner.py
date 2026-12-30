@@ -78,6 +78,11 @@ class HostRunnerTests(unittest.TestCase):
         ng = _load_adapter_module("ngspice-47")
         with self.assertRaises(SystemExit):
             ng.parse_setting("bogus-typo")
+        zm = _load_adapter_module("zams")
+        for bad in ("cx-bogus", "reltol-1e-99", "bogus-typo"):
+            with self.assertRaises(SystemExit):
+                zm.parse_zams_setting(bad)
+        self.assertEqual(zm.parse_zams_setting("cx"), ["--preset", "cx"])
         xy = _load_adapter_module("xyce")
         with self.assertRaises(SystemExit):
             xy.parse_xyce_setting("-np 8")
@@ -89,19 +94,39 @@ class HostRunnerTests(unittest.TestCase):
     def test_xyce_adapter_continuations_analyses_no_r_and_multi_opt_scale_guard(self):
         xy = _load_adapter_module("xyce")
         self.assertEqual(xy.parse_xyce_setting("reltol-1e-4-np8"), ("1e-4", None, 8))
-        # Joins '+' continuation lines on .save and emits .print tran format=raw file=... (NO -r!)
-        deck = "t\n.temp 27\n.tran 1n 10n\n.save v(a)\n+ v(b)\n.end\n"
+        # Joins '+' continuation lines across comments/inline comments; .options before .tran is NOT .op!
+        deck = (
+            "title line\n"
+            ".options gmin=1e-12\n"
+            ".temp 27\n"
+            "M1 d g 0 0 nfet\n"
+            "* intervening comment\n"
+            "+ w=1 l=2\n"
+            ".tran 1n 10n\n"
+            ".save v(a) $ inline comment\n"
+            "+ v(b)\n"
+            ".end\n"
+        )
         adapted = xy.adapt_deck_for_xyce(deck, raw_path="/work/out/out.raw", reltol="1e-4", scale_m="1e-6")
+        self.assertIn("M1 d g 0 0 nfet w=1 l=2", adapted)
         self.assertIn(".options parser scale=1e-6", adapted)
         self.assertIn(".options timeint reltol=1e-4", adapted)
         self.assertIn(".print tran format=raw file=/work/out/out.raw v(a) v(b)", adapted)
+        self.assertNotIn(".dc ", adapted)
+        # .op with optional 'dc' keyword converts cleanly; .op without V-source keeps .op
+        op_ad = xy.adapt_deck_for_xyce("t\nV1 a 0 dc 1.8\nR1 a 0 1k\n.save i(V1)\n.op\n.end\n")
+        self.assertIn(".dc V1 1.8 1.8 1", op_ad)
+        self.assertIn(".print dc format=raw file=/work/out/out.raw i(V1)", op_ad)
+        op_nosrc = xy.adapt_deck_for_xyce("t\nI1 0 a 1m\nR1 a 0 1k\n.op\n.end\n")
+        self.assertIn(".op", op_nosrc)
         # Detects .ac and .dc analyses properly (Step-0 parity!)
         ac_ad = xy.adapt_deck_for_xyce("ac\n.ac lin 1 1k 1k\n.save i(vx)\n", raw_path="/work/out/out.raw")
         self.assertIn(".print ac format=raw file=/work/out/out.raw i(vx)", ac_ad)
         self.assertIn(".end", ac_ad)
-        # Multi-option .options card with scale=1u triggers double-scaling error!
-        with self.assertRaises(SystemExit):
-            xy.adapt_deck_for_xyce("t\n.options gmin=1e-12 scale=1u\n.end\n", scale_m="1e-6")
+        # Multi-option .options card with scale=1u or 'scale = 1e-6' triggers double-scaling error!
+        for bad_scale in (".options gmin=1e-12 scale=1u", ".option scale = 1e-6"):
+            with self.assertRaises(SystemExit):
+                xy.adapt_deck_for_xyce(f"t\n{bad_scale}\n.end\n", scale_m="1e-6")
         # Ensure '-r' is NOT passed to Xyce argv (would dump all nodes!)
         self.assertNotIn('"-r"', (ROOT / "simulators" / "xyce" / "run").read_text())
 
@@ -128,19 +153,69 @@ class HostRunnerTests(unittest.TestCase):
                 self.assertEqual(len(fh.read()), 100)
 
     def test_validate_exec_meta_rejects_tampering_and_mismatch(self):
-        self.assertEqual(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0}, outer_wall_s=1.2, rc=0), (True, None))
+        self.assertEqual(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "abc"}, outer_wall_s=1.2, rc=0, expected_nonce="abc"), (True, None))
+        self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "wrong"}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
+        self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 5.0, "exit_code": 0}, outer_wall_s=1.2, rc=0)[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 0.001, "exit_code": 0}, outer_wall_s=5.0, rc=0, max_overhead_s=2.0)[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0}, outer_wall_s=1.2, rc=1)[0])
+        self.assertFalse(hr.validate_exec_meta([1], outer_wall_s=1.2, rc=0)[0])
         self.assertFalse(hr.validate_exec_meta(None, outer_wall_s=1.2, rc=0)[0])
 
     def test_status_taxonomy_host_os_errors_only_not_stderr_spoof(self):
-        self.assertEqual(hr.classify_container_outcome(137, False)[0], "RESOURCE_LIMIT")
+        # Exit 137 without cgroup OOM evidence is CRASH (only oom_killed=True is RESOURCE_LIMIT)
+        self.assertEqual(hr.classify_container_outcome(137, False)[0], "CRASH")
+        self.assertEqual(hr.classify_container_outcome(137, False, oom_killed=True)[0], "RESOURCE_LIMIT")
         self.assertEqual(hr.classify_container_outcome(0, False, oom_killed=True)[0], "RESOURCE_LIMIT")
         self.assertEqual(hr.classify_container_outcome(-9, True)[0], "TIMEOUT")
         self.assertEqual(hr.classify_container_outcome(-1, False, io_exc=OSError(errno.ENOSPC, "full"))[0], "INFRA_INVALID")
+        self.assertEqual(hr.classify_container_outcome(-1, False, io_exc=OSError(errno.ENOENT, "no podman"))[0], "INFRA_INVALID")
+        self.assertEqual(hr.classify_container_outcome(125, False)[0], "INFRA_INVALID")
         self.assertEqual(hr.classify_container_outcome(2, False)[0], "CRASH")
         self.assertEqual(hr.classify_container_outcome(0, False)[0], None)
+
+    def test_cgroup_steal_resume_key_stale_isolation_and_flipped_abba(self):
+        self.assertAlmostEqual(hr.parse_cgroup_cpu_stat("usage_usec 2500000\nuser_usec 2000000\n"), 2.5)
+        self.assertIsNone(hr.parse_cgroup_cpu_stat("user_usec 100\n"))
+        self.assertAlmostEqual(hr.steal_delta_pct((100, 1), (200, 3)), 2.0)
+        k1 = hr.resume_key_multi_engine({"deck_id": "d", "engine_id": "zams", "setting": "cx", "threads": 8, "stage": 2, "pair_id": "p1", "repeat": 1})
+        k2 = hr.resume_key_multi_engine({"deck_id": "d", "engine_id": "zams", "setting": "cx", "threads": 8, "stage": 2, "pair_id": "p2", "repeat": 1})
+        self.assertNotEqual(k1, k2)
+
+        s_ng = hr.load_adapter(ROOT / "simulators" / "ngspice-47")
+        s_z = hr.load_adapter(ROOT / "simulators" / "zams")
+        s_x = hr.load_adapter(ROOT / "simulators" / "xyce")
+        healthy, stale = hr.probe_engines_with_stale_isolation(
+            [s_ng, s_z, s_x], lambda s: (False, "broken") if s.engine_id == "xyce" else (True, "ok")
+        )
+        self.assertEqual([s.engine_id for s in healthy], ["ngspice-47", "zams"])
+        self.assertIn("xyce", stale)
+
+        # Seed=1 flips AB/BA/BA/AB -> BA/AB/AB/BA
+        plans1 = hr.pairwise_anchor_schedule("d1", "01" * 32, ["zams"], 4, run_id="r1", boot_id="b1", threads=8)
+        ab = ["ngspice-47", "zams"]
+        ba = ["zams", "ngspice-47"]
+        self.assertEqual([b["order"] for b in plans1[0]["blocks"]], [ba, ba, ab, ab, ba])
+
+    def test_wrapper_missing_meta_on_nonzero_rc_is_infra_invalid_not_crash(self):
+        from unittest.mock import patch, Mock
+        spec = hr.load_adapter(ROOT / "simulators" / "zams")
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            deck = p / "d.sp"
+            deck.write_text("* d\n")
+            wrapper = p / "osb-exec"
+            wrapper.write_bytes(b"ELF")
+            # Wrapper exit 126 with no exec.json MUST be INFRA_INVALID and wall_s=None (NOT CRASH!)
+            fake_proc = Mock(returncode=126)
+            with patch("host_runner.subprocess.run", return_value=fake_proc), \
+                 patch("host_runner.inspect_container_resources", return_value={"oom_killed": False, "peak_rss_bytes": None, "cpu_s": None, "exit_code": 126}), \
+                 patch("host_runner.remove_container_best_effort"):
+                res, _ = hr.run_container_once(
+                    spec, deck, threads=8, enforce_swap_zero=False, exec_wrapper_path=wrapper,
+                )
+            self.assertEqual(res["status"], "INFRA_INVALID")
+            self.assertIsNone(res["wall_s"])
 
     def test_exact_abba_schedule_and_strict_complete_ok_ratio_rendering(self):
         plans = hr.pairwise_anchor_schedule("d1", "00" * 32, ["zams"], 4, run_id="r1", boot_id="b1", threads=8)
@@ -172,10 +247,19 @@ class HostRunnerTests(unittest.TestCase):
             rows.append({"stage": 2, "deck_id": "d3", "threads": 8, "pair_id": "p3", "repeat": rep,
                          "engine_id": "ohmic", "status": "PASS", "timing_status": "OK", "wall_s": 5.0,
                          "instance": {"id": "i1", "boot_id": "b1"}})
+        # Missing timing_status MUST NOT default to OK -> INVALID, not ratio!
+        for rep in (1, 2, 3, 4):
+            rows.append({"stage": 2, "deck_id": "d4", "threads": 8, "pair_id": "p4", "repeat": rep,
+                         "engine_id": "ngspice-47", "status": "PASS", "wall_s": 20.0,
+                         "instance": {"id": "i1", "boot_id": "b1"}})
+            rows.append({"stage": 2, "deck_id": "d4", "threads": 8, "pair_id": "p4", "repeat": rep,
+                         "engine_id": "sansho", "status": "PASS", "wall_s": 5.0,
+                         "instance": {"id": "i1", "boot_id": "b1"}})
         md = hr.render_multi_engine_markdown(rows)
         self.assertIn("|d1|8T|zams|PASS|PASS|2.000×|", md)
         self.assertIn("|d2|8T|xyce|PASS|PASS|INCOMPLETE|", md)
         self.assertIn("|d3|8T|ohmic|PASS|PASS|NOISY|", md)
+        self.assertIn("|d4|8T|sansho|PASS|PASS|INVALID|", md)
 
 
 if __name__ == "__main__":

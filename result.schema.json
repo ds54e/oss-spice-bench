@@ -231,6 +231,10 @@
         "INCONCLUSIVE",
         "TIMEOUT",
         "CRASH",
+        "RESOURCE_LIMIT",
+        "INFRA_INVALID",
+        "FLAKY",
+        "QUARANTINED_STEP0",
         "DISPUTED",
         "NOISY"
       ]

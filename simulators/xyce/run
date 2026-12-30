@@ -37,26 +37,47 @@ def parse_xyce_setting(setting):
     return ALLOWED_SETTINGS[key]
 
 
+def _strip_inline_comment(line):
+    return re.sub(r"(?<=\s)[$;].*$", "", line).rstrip()
+
+
 def _join_continuations(text):
+    """Join SPICE '+' continuation lines onto the previous active card (skipping title/comments/blanks)."""
     out = []
-    for raw in text.splitlines():
-        if raw.lstrip().startswith("+") and out:
-            out[-1] = out[-1] + " " + raw.lstrip()[1:].strip()
+    last_card_idx = None
+    for idx, raw in enumerate(text.splitlines()):
+        s = raw.lstrip()
+        if idx == 0 or not s or s.startswith("*") or s.startswith(";"):
+            out.append(raw)
+            continue
+        if s.startswith("+"):
+            if last_card_idx is not None:
+                base = _strip_inline_comment(out[last_card_idx])
+                cont = _strip_inline_comment(s[1:].strip())
+                out[last_card_idx] = base + (" " + cont if cont else "")
+            else:
+                out.append(raw)
         else:
             out.append(raw)
+            last_card_idx = len(out) - 1
     return out
 
 
 def _detect_analysis(lines):
-    for line in lines:
-        s = line.strip().lower()
-        if s.startswith(".tran"):
+    for idx, line in enumerate(lines):
+        if idx == 0:
+            continue
+        s = _strip_inline_comment(line).strip().lower()
+        if not s or s.startswith("*"):
+            continue
+        card = s.split()[0]
+        if card == ".tran":
             return "tran"
-        if s.startswith(".dc"):
+        if card == ".dc":
             return "dc"
-        if s.startswith(".ac"):
+        if card == ".ac":
             return "ac"
-        if s.startswith(".op"):
+        if card == ".op":
             return "op"
     return "tran"
 
@@ -65,37 +86,55 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
     """Minimal mechanical syntax translation preserving requested analysis & output vectors."""
     joined = _join_continuations(text)
     analysis = _detect_analysis(joined)
+
+    # First pass for .op: locate a DC voltage source (optional 'dc' keyword) before deciding to rewrite .op
+    op_dc_source = None
+    if analysis == "op":
+        for idx, line in enumerate(joined):
+            if idx == 0:
+                continue
+            s = _strip_inline_comment(line).strip()
+            m_vs = re.match(r"(?i)^(v\w+)\s+\S+\s+\S+\s+(?:dc\s+)?([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*)\b", s)
+            if m_vs:
+                op_dc_source = (m_vs.group(1), m_vs.group(2))
+                break
+
     out = []
     save_vecs = []
     seen_scale = False
-    has_print = False
-    op_dc_source = None
+    has_target_print = False
 
-    for line in joined:
-        stripped = line.strip()
-        low = stripped.lower()
-        m_temp = re.match(r"(?i)^\s*\.temp\s+(\S+)\s*$", line)
-        if m_temp:
-            out.append(f".options device temp={m_temp.group(1)}")
+    for idx, line in enumerate(joined):
+        if idx == 0:
+            out.append(line)
             continue
-        m_save = re.match(r"(?i)^\s*\.save\s+(.+)$", line)
-        if m_save:
-            save_vecs.extend(m_save.group(1).split())
+        stripped = _strip_inline_comment(line).strip()
+        if not stripped or stripped.startswith("*"):
+            out.append(line)
             continue
-        if re.match(r"(?i)^\s*\.print\b", line):
-            has_print = True
-        if analysis == "op" and re.match(r"(?i)^\s*v\w+\s+\S+\s+\S+\s+([0-9eE.+_-]+)", stripped):
-            if op_dc_source is None:
-                toks = stripped.split()
-                op_dc_source = (toks[0], toks[3])
-        if re.match(r"(?i)^\s*\.op\s*$", line) and analysis == "op":
+        card = stripped.split()[0].lower()
+
+        if card == ".temp":
+            toks = stripped.split()
+            if len(toks) >= 2:
+                out.append(f".options device temp={toks[1]}")
+                continue
+        if card == ".save":
+            save_vecs.extend(stripped.split()[1:])
+            continue
+        if card == ".print":
+            norm_p = re.sub(r"\s*=\s*", "=", stripped)
+            if f"file={raw_path}" in norm_p:
+                has_target_print = True
+        if card == ".op" and analysis == "op" and op_dc_source is not None:
             # Xyce .op does not write SPICE3 raw plots; convert single-point .op to degenerate 1-pt .dc
             continue
-        if re.match(r"(?i)^\s*\.opt(?:ion|ions)?\b", line):
-            tokens = stripped.split()
+        if card in (".opt", ".option", ".options"):
+            norm = re.sub(r"\s*=\s*", "=", stripped)
+            tokens = norm.split()
             kept = [tokens[0]]
             for tok in tokens[1:]:
-                m_sc = re.match(r"(?i)^scale\s*=\s*(\S+)$", tok)
+                m_sc = re.match(r"(?i)^scale=(\S+)$", tok)
                 if m_sc:
                     if scale_m is not None:
                         raise SystemExit("double scaling forbidden: deck contains .option scale while scale_m is set")
@@ -125,7 +164,7 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
         timeint.append(f"method={method}")
     if timeint:
         inject.append(".options timeint " + " ".join(timeint))
-    if save_vecs and not has_print:
+    if save_vecs and not has_target_print:
         inject.append(f".print {print_kind} format=raw file={raw_path} " + " ".join(save_vecs))
 
     if inject:

@@ -76,15 +76,26 @@ class V02ProtocolTests(unittest.TestCase):
         self.assertEqual(res["hard_flags"], [])
         self.assertIn("CALIB_DRIFT:stream_triad_gbs", res["diagnostic_warns"])
 
-        # Empty/null boot_ids or NaN steal MUST BE INVALID!
+        # Empty/null/None boot_ids or NaN/None steal MUST BE INVALID (never raise TypeError)!
         inv_boot = p.evaluate_block_timing_v02(
             [60.0] * 4, [30.0] * 4, steal_pcts=[0.0] * 4, boot_ids=[""] * 4, instance_ids=["i1"] * 4
         )
         self.assertEqual(inv_boot["timing_status"], "INVALID")
+        self.assertEqual(
+            p.evaluate_block_timing_v02([60.0] * 4, [30.0] * 4, steal_pcts=None, boot_ids=None, instance_ids=["i1"] * 4)["timing_status"],
+            "INVALID",
+        )
         inv_steal = p.evaluate_block_timing_v02(
             [60.0] * 4, [30.0] * 4, steal_pcts=[0.0, math.nan, 0.0, 0.0], boot_ids=["b1"] * 4, instance_ids=["i1"] * 4
         )
         self.assertEqual(inv_steal["timing_status"], "INVALID")
+        # Drift on probe 1 followed by NaN on probe 2 MUST STILL RETURN INVALID (no early break)!
+        inv_nan_after_drift = p.evaluate_block_timing_v02(
+            [60.0] * 4, [30.0] * 4, steal_pcts=[0.0] * 4, boot_ids=["b1"] * 4, instance_ids=["i1"] * 4,
+            calib_probes=[{"stream_triad_gbs": 35.0}, {"stream_triad_gbs": math.nan}],
+            baseline_calib={"stream_triad_gbs": 47.0},
+        )
+        self.assertEqual(inv_nan_after_drift["timing_status"], "INVALID")
 
         # High wall spread (>8%) -> HARD NOISY
         noisy = p.evaluate_block_timing_v02(

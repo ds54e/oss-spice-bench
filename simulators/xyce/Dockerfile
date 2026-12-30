@@ -37,8 +37,8 @@ RUN git init -q xyce && git -C xyce fetch --depth=1 https://github.com/Xyce/Xyce
       -D TPL_BLAS_LIBRARIES=/usr/lib/x86_64-linux-gnu/libopenblas.so \
       -D TPL_LAPACK_LIBRARIES=/usr/lib/x86_64-linux-gnu/libopenblas.so \
       -S /src/trilinos -B /src/trilinos-build \
-    && grep -q '^TPL_ENABLE_ParMETIS:BOOL=OFF$' /src/trilinos-build/CMakeCache.txt \
-    && grep -q '^TPL_ENABLE_METIS:BOOL=OFF$' /src/trilinos-build/CMakeCache.txt \
+    && grep -Eq '^TPL_ENABLE_ParMETIS:[A-Z]+=OFF$' /src/trilinos-build/CMakeCache.txt \
+    && grep -Eq '^TPL_ENABLE_METIS:[A-Z]+=OFF$' /src/trilinos-build/CMakeCache.txt \
     && cp /src/trilinos-build/CMakeCache.txt /usr/local/share/trilinos-CMakeCache.txt \
     && cmake --build /src/trilinos-build -j4 --target install \
     && rm -rf /src/trilinos-build /src/trilinos
@@ -64,7 +64,8 @@ RUN chmod +x /usr/local/bin/osb-adapter-run \
     && Xyce -v \
     && ldd /usr/local/xyce/bin/Xyce > /usr/local/share/xyce-ldd.txt \
     && ! grep -qiE "metis|parmetis" /usr/local/share/xyce-ldd.txt \
-    && nm -u /usr/local/xyce/bin/Xyce > /tmp/xyce-nm.txt \
+    && nm -a /usr/local/xyce/bin/Xyce > /tmp/xyce-nm.txt \
     && ! grep -qiE "ParMETIS|METIS_Part" /tmp/xyce-nm.txt \
-    && rm -f /tmp/xyce-nm.txt
+    && rm -f /tmp/xyce-nm.txt \
+    && dpkg-query -W -f='${Package}=${Version}\n' libopenmpi-dev openmpi-bin libopenblas-dev libsuitesparse-dev > /usr/local/share/xyce-sbom.txt
 ENTRYPOINT ["/usr/local/bin/osb-adapter-run"]

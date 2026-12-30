@@ -130,20 +130,22 @@ def evaluate_block_timing_v02(anchor_walls, cont_walls, *, steal_pcts, boot_ids,
                               calib_probes=None, baseline_calib=None):
     """Evaluate HARD NOISY vs diagnostic calib WARN once at block close (uniform n=4).
 
-    Fails closed INVALID on missing/empty/mismatched boot_ids/instance_ids, missing/NaN steal_pcts,
+    Fails closed INVALID on missing/None/empty/mismatched boot_ids/instance_ids, missing/NaN steal_pcts,
     incomplete walls, or missing/nonfinite calibration probes (when baseline_calib is provided).
     """
-    if (len(boot_ids) != 4 or len(instance_ids) != 4
+    if (not isinstance(boot_ids, (list, tuple)) or not isinstance(instance_ids, (list, tuple))
+            or len(boot_ids) != 4 or len(instance_ids) != 4
             or any(not _valid_str(b) for b in boot_ids)
             or any(not _valid_str(i) for i in instance_ids)
             or len(set(boot_ids)) != 1 or len(set(instance_ids)) != 1):
         return {"timing_status": "INVALID", "hard_flags": ["HOST_OR_BOOT_MISMATCH"], "diagnostic_warns": []}
-    if len(anchor_walls) != 4 or len(cont_walls) != 4:
+    if (not isinstance(anchor_walls, (list, tuple)) or not isinstance(cont_walls, (list, tuple))
+            or len(anchor_walls) != 4 or len(cont_walls) != 4):
         return {"timing_status": "INVALID", "hard_flags": ["INCOMPLETE_BLOCK"], "diagnostic_warns": []}
-    if any(not (isinstance(w, (int, float)) and math.isfinite(w) and w > 0) for w in (*anchor_walls, *cont_walls)):
+    if any(not (isinstance(w, (int, float)) and not isinstance(w, bool) and math.isfinite(w) and w > 0) for w in (*anchor_walls, *cont_walls)):
         return {"timing_status": "INVALID", "hard_flags": ["NONFINITE_WALL"], "diagnostic_warns": []}
-    if (len(steal_pcts) != 4
-            or any(not (isinstance(s, (int, float)) and math.isfinite(s) and 0.0 <= s <= 100.0) for s in steal_pcts)):
+    if (not isinstance(steal_pcts, (list, tuple)) or len(steal_pcts) != 4
+            or any(not (isinstance(s, (int, float)) and not isinstance(s, bool) and math.isfinite(s) and 0.0 <= s <= 100.0) for s in steal_pcts)):
         return {"timing_status": "INVALID", "hard_flags": ["INVALID_STEAL"], "diagnostic_warns": []}
 
     hard_flags = []
@@ -164,22 +166,24 @@ def evaluate_block_timing_v02(anchor_walls, cont_walls, *, steal_pcts, boot_ids,
 
     diag_warns = []
     if baseline_calib is not None:
-        if not calib_probes:
+        if not isinstance(calib_probes, (list, tuple)) or not calib_probes or not isinstance(baseline_calib, dict):
             return {"timing_status": "INVALID", "hard_flags": ["MISSING_CALIB_PROBES"], "diagnostic_warns": []}
         active_metrics = [m for m in CALIB_NUMERIC_METRICS if m in baseline_calib]
         if not active_metrics:
             return {"timing_status": "INVALID", "hard_flags": ["INVALID_CALIB"], "diagnostic_warns": []}
         for metric in active_metrics:
             base = baseline_calib[metric]
-            if not (isinstance(base, (int, float)) and math.isfinite(base) and base > 0):
+            if not (isinstance(base, (int, float)) and not isinstance(base, bool) and math.isfinite(base) and base > 0):
                 return {"timing_status": "INVALID", "hard_flags": ["INVALID_CALIB"], "diagnostic_warns": []}
+            drifted = False
             for p in calib_probes:
                 val = p.get(metric) if isinstance(p, dict) else None
-                if not (isinstance(val, (int, float)) and math.isfinite(val) and val > 0):
+                if not (isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val) and val > 0):
                     return {"timing_status": "INVALID", "hard_flags": ["INVALID_CALIB"], "diagnostic_warns": []}
                 if abs(val - base) > 0.10 * base:
-                    diag_warns.append(f"CALIB_DRIFT:{metric}")
-                    break
+                    drifted = True
+            if drifted:
+                diag_warns.append(f"CALIB_DRIFT:{metric}")
 
     return {
         "timing_status": "NOISY" if hard_flags else "OK",

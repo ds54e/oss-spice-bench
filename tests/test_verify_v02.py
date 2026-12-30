@@ -85,6 +85,13 @@ class VerifyV02ControlsTests(unittest.TestCase):
         self.assertEqual(res_runt["status"], "WRONG")
         self.assertIn("inter-crossing rail reach", res_runt["reason"])
 
+        # Extra glitch crossing between sample points MUST FAIL ordered crossings!
+        extra = {"time": [0.0, 1e-9, 1.1e-9, 1.3e-9, 1.4e-9, 1.5e-9, 1.9e-9, 2.0e-9, 3e-9],
+                 "v(q)": [0.0, 0.0, 1.8, 1.8, 0.2, 1.8, 1.8, 0.0, 0.0]}
+        res_ex = v2.score_switching_v02(ref, extra, **opts)
+        self.assertEqual(res_ex["status"], "WRONG")
+        self.assertIn("ordered crossings", res_ex["reason"])
+
     def test_oscillator_tightened_1000ppm_cycle_aligned_supply_and_absolute_spread(self):
         def osc(phase=0.0, period=1.0, amp=1.8, duty=0.5, n=35, jitter=0.0):
             t, y, iv = [0.0], [0.0], [-1e-3]
@@ -114,6 +121,10 @@ class VerifyV02ControlsTests(unittest.TestCase):
         res_j = v2.score_oscillator_v02(bad_jitter, bad_jitter, vectors=["v(clk)"])
         self.assertEqual(res_j["status"], "WRONG")
         self.assertIn("period spread", res_j["reason"])
+        # Negative control: unstable reference (0.6% spread) vs stable candidate (0.4% spread) MUST ALSO FAIL!
+        res_ref_j = v2.score_oscillator_v02(osc(jitter=0.003), osc(jitter=0.002), vectors=["v(clk)"])
+        self.assertEqual(res_ref_j["status"], "WRONG")
+        self.assertIn("reference period spread", res_ref_j["reason"])
 
     def test_highz_charge_hold_canary_enforces_1e12_s_cap(self):
         for g_s, expected in ((0.0, "PASS"), (1e-12, "PASS"), (1e-11, "FAIL"), (1e-9, "FAIL")):

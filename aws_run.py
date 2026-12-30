@@ -129,10 +129,16 @@ docker run --rm --cgroupns=host -v /sys/fs/cgroup/osb:/delegated:rw -v /opt/pdk:
 """
 
 
+def validate_pair_tag(pair_tag):
+    if pair_tag is not None and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", pair_tag):
+        raise ValueError(f"unsafe --pair-tag {pair_tag!r}")
+    return pair_tag
+
+
 def launch_request(args, body):
     tags = [{"Key": "Project", "Value": getattr(args, "project_tag", PROJECT)},
             {"Key": "RunId", "Value": args.run_id}]
-    pair_tag = getattr(args, "pair_tag", None)
+    pair_tag = validate_pair_tag(getattr(args, "pair_tag", None))
     if pair_tag:
         tags.append({"Key": "Pair", "Value": pair_tag})
     req = dict(ImageId=args.ami, InstanceType=getattr(args, "instance_type", INSTANCE), MaxCount=1, MinCount=1,
@@ -182,15 +188,19 @@ def project_instances(project, *, pair_tag=None):
     return [i["InstanceId"] for r in records["Reservations"] for i in r["Instances"]]
 
 
-def leftovers(project=PROJECT):
-    instances = project_instances(project)
-    volumes = retry("ec2", "describe-volumes", "--filters", "Name=tag:Project,Values="+project)
+def leftovers(project=PROJECT, *, pair_tag=None):
+    pair_tag = validate_pair_tag(pair_tag)
+    instances = project_instances(project, pair_tag=pair_tag)
+    vfilters = ["Name=tag:Project,Values="+project]
+    if pair_tag:
+        vfilters.append("Name=tag:Pair,Values="+pair_tag)
+    volumes = retry("ec2", "describe-volumes", "--filters", *vfilters)
     return instances+[v["VolumeId"] for v in volumes["Volumes"]]
 
 
-def wait_for_cleanup(project=PROJECT):
+def wait_for_cleanup(project=PROJECT, *, pair_tag=None):
     for attempt in range(19):
-        remaining = leftovers(project)
+        remaining = leftovers(project, pair_tag=pair_tag)
         if not remaining:
             return
         if attempt < 18:
@@ -205,7 +215,12 @@ def verify_public_freeze_tag(repo, tag, build_files):
     def git(*cmd, **kwargs):
         return subprocess.check_output(["git", *cmd], text=True, timeout=120, **kwargs).strip()
 
-    if git("status", "--porcelain", "--untracked-files=all", "--ignored", "--", *build_files):
+    status_lines = git("status", "--porcelain", "--untracked-files=all", "--ignored", "--", *build_files)
+    dirty = [
+        ln for ln in status_lines.splitlines()
+        if not ("__pycache__" in ln or ln.rstrip().endswith((".pyc", ".pyo")))
+    ]
+    if dirty:
         raise ValueError("dirty or untracked SSH build inputs")
     ref = "refs/tags/"+tag
     head = git("rev-parse", "--verify", "HEAD")
@@ -239,6 +254,7 @@ def preflight(args):
             return
         if not fetch.https(args.repo) or args.profile.startswith("REQUIRED"):
             raise ValueError("provide --repo and --profile")
+        verify_public_freeze_tag(args.repo, manifest["manifest_tag"], (*BUILD_FILES, *BUILD_DIRS))
         role, = aws("iam", "get-instance-profile", "--instance-profile-name",
                     args.profile)["InstanceProfile"]["Roles"]
         name = role["RoleName"]
@@ -379,6 +395,8 @@ def bundle_build_inputs(archive, files=BUILD_FILES, dirs=BUILD_DIRS):
             if not dp.is_dir() or dp.is_symlink():
                 raise ValueError("expected regular build directory: "+dname)
             for child in sorted(dp.rglob("*")):
+                if "__pycache__" in child.parts or child.suffix in (".pyc", ".pyo"):
+                    continue
                 if child.is_symlink():
                     raise ValueError("symlink forbidden in build inputs: "+str(child))
                 if child.is_file():
@@ -386,27 +404,30 @@ def bundle_build_inputs(archive, files=BUILD_FILES, dirs=BUILD_DIRS):
 
 
 def execute_ssh(args):
-    pair_tag = getattr(args, "pair_tag", None)
+    pair_tag = validate_pair_tag(getattr(args, "pair_tag", None))
     if project_instances(args.project_tag, pair_tag=pair_tag):
         raise RuntimeError("existing benchmark instances")
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if any(args.out_dir.iterdir()):
         raise ValueError("choose an empty --out-dir for SSH results")
-    if getattr(args, "campaign_ledger", None):
-        v02_protocol.reserve_campaign_vm(
-            args.campaign_ledger,
-            campaign_id=getattr(args, "campaign_id", None) or args.project_tag,
-            vm_run_id=args.run_id,
-            attempt="vm-1",
-            hours=watchdog_hours(args),
-            vm_cap_usd=getattr(args, "vm_cap_usd", v02_protocol.DEFAULT_VM_CAP_USD),
-            campaign_cap_usd=getattr(args, "campaign_cap_usd", CAMPAIGN_HARD_CAP),
-        )
     script = ssh_script(args)
     request = launch_request(args, user_data(args, "vm-1"))
     with tempfile.TemporaryDirectory(dir=".") as tmp:
         archive = Path(tmp).resolve()/"osb.tar.gz"
         bundle_build_inputs(archive, BUILD_FILES, BUILD_DIRS)
+        ledger = getattr(args, "campaign_ledger", None)
+        if not getattr(args, "ngspice_only_preflight", False) and not ledger:
+            raise ValueError("--campaign-ledger is required for scored SSH launches")
+        if ledger and not getattr(args, "ngspice_only_preflight", False):
+            v02_protocol.reserve_campaign_vm(
+                ledger,
+                campaign_id=getattr(args, "campaign_id", None) or args.project_tag,
+                vm_run_id=args.run_id,
+                attempt="vm-1",
+                hours=watchdog_hours(args),
+                vm_cap_usd=getattr(args, "vm_cap_usd", v02_protocol.DEFAULT_VM_CAP_USD),
+                campaign_cap_usd=getattr(args, "campaign_cap_usd", CAMPAIGN_HARD_CAP),
+            )
         launch(request, False, lambda instance: ssh_campaign(args, instance, archive, script),
                hours=watchdog_hours(args))
 
@@ -416,8 +437,9 @@ def execute(args):
     if getattr(args, "transport", "s3") == "ssh":
         return execute_ssh(args)
     project = getattr(args, "project_tag", PROJECT)
+    pair_tag = validate_pair_tag(getattr(args, "pair_tag", None))
     while True:
-        if leftovers(project):
+        if leftovers(project, pair_tag=pair_tag):
             raise RuntimeError("existing benchmark instances or volumes")
         keys = objects(args)
         reservations = [k for k in keys if k.endswith(".reserved")]
@@ -440,9 +462,20 @@ def execute(args):
         check_budget(args.max_budget_usd, hours=hours, previous_cents=previous_cents)
         group = "rerun-" if rerun else "vm-"
         label = group+str(attempt)
-        if getattr(args, "campaign_ledger", None):
+        completed = sorted({Path(k).stem for k in keys if re.search(
+            rf"/{group}\d+/[\w-]+-[18](?:-default|-global_qualified)?\.done$", k)})
+        selections = sorted({Path(k).stem[7:] for k in keys if "/config-" in k and k.endswith(".done")})
+        cache_url = resume_cache(args, label, keys) if args.resume and not args.kill_test else None
+        body = user_data(args, label, completed, selections, cache_url)
+        request = launch_request(args, body)
+        ledger = getattr(args, "campaign_ledger", None)
+        if not getattr(args, "kill_test", False) and not ledger:
+            raise ValueError("--campaign-ledger is required for scored S3 launches")
+        aws("s3api", "put-object", "--bucket", args.s3_bucket, "--if-none-match", "*",
+            "--key", f"runs/{args.run_id}/{label}.reserved", "--metadata", f"hours={hours}")
+        if ledger and not getattr(args, "kill_test", False):
             v02_protocol.reserve_campaign_vm(
-                args.campaign_ledger,
+                ledger,
                 campaign_id=getattr(args, "campaign_id", None) or project,
                 vm_run_id=args.run_id,
                 attempt=label,
@@ -450,16 +483,8 @@ def execute(args):
                 vm_cap_usd=getattr(args, "vm_cap_usd", v02_protocol.DEFAULT_VM_CAP_USD),
                 campaign_cap_usd=getattr(args, "campaign_cap_usd", CAMPAIGN_HARD_CAP),
             )
-        completed = sorted({Path(k).stem for k in keys if re.search(
-            rf"/{group}\d+/[\w-]+-[18](?:-default|-global_qualified)?\.done$", k)})
-        selections = sorted({Path(k).stem[7:] for k in keys if "/config-" in k and k.endswith(".done")})
-        cache_url = resume_cache(args, label, keys) if args.resume and not args.kill_test else None
-        body = user_data(args, label, completed, selections, cache_url)
-        request = launch_request(args, body)
-        aws("s3api", "put-object", "--bucket", args.s3_bucket, "--if-none-match", "*",
-            "--key", f"runs/{args.run_id}/{label}.reserved", "--metadata", f"hours={hours}")
         launch(request, args.kill_test, hours=hours)
-        wait_for_cleanup(project)
+        wait_for_cleanup(project, pair_tag=pair_tag)
         if args.kill_test:
             print("Guest shutdown terminated VM and removed tagged volumes.")
             return
@@ -494,7 +519,8 @@ def main():
     p.add_argument("--max-budget-usd", type=float, default=25.0)
     p.add_argument("--manifest-tag", default=None, help="override manifest freeze tag for git clone checkout")
     p.add_argument("--pair-tag", default=None, help="optional per-pair EC2 tag for parallel Pair-VM isolation")
-    p.add_argument("--campaign-ledger", type=Path, default=None, help="atomic cross-run_id campaign reservation ledger JSON")
+    p.add_argument("--campaign-ledger", type=Path, default=Path("work/campaign-ledger.json"),
+                   help="atomic cross-run_id campaign reservation ledger JSON (required for scored launches)")
     p.add_argument("--campaign-id", default=None, help="campaign identifier in --campaign-ledger")
     p.add_argument("--vm-cap-usd", type=float, default=v02_protocol.DEFAULT_VM_CAP_USD)
     p.add_argument("--campaign-cap-usd", type=float, default=CAMPAIGN_HARD_CAP)

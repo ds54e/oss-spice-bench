@@ -20,11 +20,13 @@ Host owns ALL lifecycle & measurement invariants (audited across 3-party code re
 from dataclasses import dataclass
 import errno
 import hashlib
+import hmac
 import json
 import math
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import statistics
 import subprocess
@@ -243,7 +245,8 @@ def load_adapter(adapter_dir, *, image_ref=None, image_digest=None):
 def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=None,
                         threads=1, setting="default", memory_limit=DEFAULT_MEMORY_LIMIT,
                         container_name=None, remove_on_exit=False, cpuset=None,
-                        exec_wrapper_path=None, meta_dir=None, subcommand=None, scale_m=None):
+                        exec_wrapper_path=None, meta_dir=None, exec_nonce=None,
+                        subcommand=None, scale_m=None):
     if threads not in spec.supports_threads:
         raise ValueError(f"{spec.engine_id} does not support {threads}T (allowed: {spec.supports_threads})")
     cpus = cpuset if cpuset is not None else ("0" if threads == 1 else f"0-{threads - 1}")
@@ -272,6 +275,8 @@ def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=
         cmd.extend(["-v", f"{Path(pdk_dir).resolve()}:/pdk:ro"])
     if exec_wrapper_path is not None:
         mdir = Path(meta_dir).resolve() if meta_dir is not None else Path(out_dir).resolve()
+        if exec_nonce is not None:
+            cmd.extend(["-e", f"OSB_EXEC_NONCE={exec_nonce}"])
         cmd.extend([
             "-v", f"{Path(exec_wrapper_path).resolve()}:/usr/local/bin/osb-exec:ro",
             "-v", f"{mdir}:/work/meta",
@@ -305,8 +310,10 @@ def measure_container_startup_overhead(runtime, spec, *, repeats=3):
 
 def classify_container_outcome(rc, timed_out, *, oom_killed=False, io_exc=None, work_dir=None):
     """Map container/host outcome to locked status taxonomy (host OS errors only for ENOSPC)."""
-    if io_exc is not None and getattr(io_exc, "errno", None) == errno.ENOSPC:
-        return "INFRA_INVALID", "disk full (ENOSPC)"
+    if io_exc is not None:
+        if getattr(io_exc, "errno", None) == errno.ENOSPC:
+            return "INFRA_INVALID", "disk full (ENOSPC)"
+        return "INFRA_INVALID", f"host spawn/io error: {io_exc}"
     if work_dir is not None and rc not in (0, None):
         try:
             sv = os.statvfs(str(work_dir))
@@ -314,10 +321,12 @@ def classify_container_outcome(rc, timed_out, *, oom_killed=False, io_exc=None, 
                 return "INFRA_INVALID", "disk full (<4 MiB free)"
         except OSError:
             pass
-    if oom_killed or (rc == 137 and not timed_out):
+    if oom_killed:
         return "RESOURCE_LIMIT", "cgroup memory limit (OOM kill)"
     if timed_out:
         return "TIMEOUT", "external deadline"
+    if rc == 125:
+        return "INFRA_INVALID", "container runtime error (exit 125)"
     if rc != 0:
         return "CRASH", f"container exit {rc}"
     return None, None
@@ -336,12 +345,16 @@ def resume_key_multi_engine(row):
     )
 
 
-def validate_exec_meta(meta, *, outer_wall_s, rc, max_overhead_s=2.0):
-    """Validate host-owned osb-exec telemetry; fail closed on missing/inconsistent values."""
+def validate_exec_meta(meta, *, outer_wall_s, rc, max_overhead_s=2.0, expected_nonce=None):
+    """Validate host-owned osb-exec telemetry; fail closed on missing/inconsistent/forged values."""
     if not isinstance(meta, dict):
         return False, "missing or invalid osb-exec metadata"
+    if expected_nonce is not None:
+        got = meta.get("nonce")
+        if not isinstance(got, str) or not hmac.compare_digest(got, expected_nonce):
+            return False, "osb-exec nonce mismatch (possible tampering)"
     ew = meta.get("exec_wall_s")
-    if not isinstance(ew, (int, float)) or not math.isfinite(ew) or ew <= 0:
+    if not isinstance(ew, (int, float)) or isinstance(ew, bool) or not math.isfinite(ew) or ew <= 0:
         return False, "nonfinite or nonpositive exec_wall_s"
     if ew > outer_wall_s + 0.05:
         return False, f"exec_wall_s ({ew:.3f}s) exceeds outer_wall_s ({outer_wall_s:.3f}s)"
@@ -350,6 +363,14 @@ def validate_exec_meta(meta, *, outer_wall_s, rc, max_overhead_s=2.0):
     if meta.get("exit_code") != rc:
         return False, f"exec exit_code mismatch ({meta.get('exit_code')} != {rc})"
     return True, None
+
+
+def _read_tail_text(file_obj, max_bytes=65536):
+    file_obj.flush()
+    file_obj.seek(0, os.SEEK_END)
+    size = file_obj.tell()
+    file_obj.seek(max(0, size - max_bytes))
+    return file_obj.read().decode("utf-8", errors="replace")
 
 
 def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout_s=600,
@@ -369,16 +390,17 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
         meta_dir = base / "meta"
         home_dir.mkdir()
         out_dir.mkdir()
-        meta_dir.mkdir()
+        meta_dir.mkdir(mode=0o700)
         cpus = cpuset if cpuset is not None else ("0" if threads == 1 else f"0-{threads - 1}")
         slug = re.sub(r"[^a-z0-9]+", "-", spec.engine_id.lower()).strip("-")
         cname = f"osb-{slug}-{time.monotonic_ns()}"
+        exec_nonce = secrets.token_hex(16) if exec_wrapper_path is not None else None
         cmd = build_container_cmd(
             runtime, spec, deck_path=deck_path, out_dir=out_dir, home_dir=home_dir,
             pdk_dir=pdk_dir, threads=threads, setting=setting,
             memory_limit=memory_limit, container_name=cname, remove_on_exit=False,
             cpuset=cpus, exec_wrapper_path=exec_wrapper_path, meta_dir=meta_dir,
-            subcommand=subcommand, scale_m=scale_m,
+            exec_nonce=exec_nonce, subcommand=subcommand, scale_m=scale_m,
         )
 
         ticks_before = None
@@ -393,28 +415,27 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
         stderr = ""
         rc = None
         inspected = {"oom_killed": False, "peak_rss_bytes": None, "cpu_s": None, "exit_code": None}
-        try:
+        with tempfile.TemporaryFile(dir=base) as err_fh:
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout_s)
-                rc = proc.returncode
-                stderr = (proc.stderr or "")[-65536:]
-            except subprocess.TimeoutExpired as exc:
-                timed_out = True
-                rc = -9
-                raw_err = exc.stderr
-                if isinstance(raw_err, bytes):
-                    stderr = raw_err[-65536:].decode(errors="replace")
-                else:
-                    stderr = (raw_err or "")[-65536:]
-                subprocess.run([runtime, "kill", cname], capture_output=True, timeout=15)
-            except OSError as exc:
-                io_exc = exc
-                rc = -1
-                stderr = str(exc)
-            outer_wall_s = (time.monotonic_ns() - t0) / 1e9
-            inspected = inspect_container_resources(runtime, cname)
-        finally:
-            remove_container_best_effort(runtime, cname)
+                try:
+                    proc = subprocess.run(
+                        cmd, stdout=subprocess.DEVNULL, stderr=err_fh, timeout=timeout_s
+                    )
+                    rc = proc.returncode
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    rc = -9
+                    subprocess.run([runtime, "kill", cname], capture_output=True, timeout=15)
+                except OSError as exc:
+                    io_exc = exc
+                    rc = -1
+                    stderr = str(exc)
+                outer_wall_s = (time.monotonic_ns() - t0) / 1e9
+                inspected = inspect_container_resources(runtime, cname)
+            finally:
+                remove_container_best_effort(runtime, cname)
+            if not stderr:
+                stderr = _read_tail_text(err_fh, max_bytes=65536)
 
         steal_pct = None
         if ticks_before is not None:
@@ -430,12 +451,16 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
             meta_path = meta_dir / "exec.json"
             try:
                 with open_raw_safely(meta_path, max_bytes=65536) as mf:
-                    exec_meta = json.loads(mf.read().decode("utf-8"))
+                    parsed = json.loads(mf.read().decode("utf-8"))
+                if not isinstance(parsed, dict):
+                    meta_err = "osb-exec meta is not a JSON object"
+                else:
+                    exec_meta = parsed
             except Exception as exc:
                 meta_err = f"osb-exec meta read failed: {exc}"
 
         oom_killed = bool(inspected.get("oom_killed"))
-        if exec_meta and isinstance(exec_meta.get("cgroup_oom_kill"), int) and exec_meta["cgroup_oom_kill"] > 0:
+        if isinstance(exec_meta, dict) and isinstance(exec_meta.get("cgroup_oom_kill"), int) and exec_meta["cgroup_oom_kill"] > 0:
             oom_killed = True
 
         status, reason = classify_container_outcome(
@@ -443,15 +468,18 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
         )
 
         wall_s = outer_wall_s
-        if exec_wrapper_path is not None and not timed_out and status != "RESOURCE_LIMIT":
+        if exec_wrapper_path is not None and not timed_out and status not in ("RESOURCE_LIMIT", "INFRA_INVALID"):
             max_ov = max(2.0, 3.0 * (startup_overhead_s or 0.5))
             ok_meta, v_err = (False, meta_err) if meta_err else validate_exec_meta(
-                exec_meta, outer_wall_s=outer_wall_s, rc=rc, max_overhead_s=max_ov
+                exec_meta, outer_wall_s=outer_wall_s, rc=rc,
+                max_overhead_s=max_ov, expected_nonce=exec_nonce,
             )
             if ok_meta:
                 wall_s = float(exec_meta["exec_wall_s"])
-            elif status is None:
+            else:
+                # Missing/tampered/wrapper-failure meta is ALWAYS INFRA_INVALID (never CRASH, never outer wall!)
                 status, reason = "INFRA_INVALID", v_err
+                wall_s = None
 
         plot = None
         raw_path = out_dir / "out.raw"
@@ -477,17 +505,17 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                     raw_path.unlink()
 
         cpu_s = inspected.get("cpu_s")
-        if cpu_s is None and exec_meta and isinstance(exec_meta.get("cpu_s"), (int, float)):
+        if cpu_s is None and isinstance(exec_meta, dict) and isinstance(exec_meta.get("cpu_s"), (int, float)):
             cpu_s = float(exec_meta["cpu_s"])
         peak_rss_bytes = inspected.get("peak_rss_bytes")
-        if peak_rss_bytes is None and exec_meta and isinstance(exec_meta.get("peak_rss_bytes"), int) and exec_meta["peak_rss_bytes"] > 0:
+        if peak_rss_bytes is None and isinstance(exec_meta, dict) and isinstance(exec_meta.get("peak_rss_bytes"), int) and exec_meta["peak_rss_bytes"] > 0:
             peak_rss_bytes = int(exec_meta["peak_rss_bytes"])
 
         flags = []
-        if exec_wrapper_path is None and startup_overhead_s is not None and wall_s > 0 and startup_overhead_s > STARTUP_OVERHEAD_MAX_FRAC * wall_s:
+        if exec_wrapper_path is None and startup_overhead_s is not None and wall_s is not None and wall_s > 0 and startup_overhead_s > STARTUP_OVERHEAD_MAX_FRAC * wall_s:
             flags.append("SHORT_DECK_OVERHEAD")
 
-        effective_cores = (cpu_s / wall_s) if (cpu_s is not None and wall_s > 0) else None
+        effective_cores = (cpu_s / wall_s) if (cpu_s is not None and wall_s is not None and wall_s > 0) else None
 
         return {
             "engine_id": spec.engine_id,
@@ -601,15 +629,19 @@ def render_multi_engine_markdown(rows, stale_engines=None, *, expected_repeats=4
         sa = "PASS" if all(r["status"] == "PASS" for r in ga) else next(r["status"] for r in ga if r["status"] != "PASS")
         sb = "PASS" if all(r["status"] == "PASS" for r in gb) else next(r["status"] for r in gb if r["status"] != "PASS")
         complete = (sorted(r["repeat"] for r in ga) == req_reps and sorted(r["repeat"] for r in gb) == req_reps)
-        timing_ok = all(r.get("timing_status", "OK") == "OK" for r in grp)
+        t_statuses = {r.get("timing_status") for r in grp}
+        timing_ok = (t_statuses == {"OK"})
         ratio = "—"
         if sa == sb == "PASS" and complete and timing_ok:
             wa = statistics.median(r["wall_s"] for r in ga)
             wb = statistics.median(r["wall_s"] for r in gb)
             ratio = f"{wa / wb:.3f}×"
-        elif sa == sb == "PASS" and not timing_ok:
-            ratio = "NOISY"
         elif sa == sb == "PASS" and not complete:
             ratio = "INCOMPLETE"
+        elif sa == sb == "PASS" and not timing_ok:
+            if "INVALID" in t_statuses or None in t_statuses:
+                ratio = "INVALID"
+            else:
+                ratio = "NOISY"
         lines.append(f"|{deck_id}|{threads}T|{cont}|{sa}|{sb}|{ratio}|")
     return "\n".join(lines) + "\n"

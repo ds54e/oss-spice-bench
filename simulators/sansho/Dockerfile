@@ -17,8 +17,7 @@ RUN git init -q sansho && git -C sansho fetch --depth=1 https://github.com/hayat
     && git -C sansho checkout -q FETCH_HEAD \
     && test "$(git -C sansho rev-parse HEAD)" = "${SANSHO_COMMIT}" \
     && cd sansho \
-    && LOCK_FLAG=""; if [ -f Cargo.lock ]; then LOCK_FLAG="--locked"; fi \
-    && RUSTFLAGS="-C target-cpu=native" CARGO_BUILD_JOBS=4 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release ${LOCK_FLAG} --bin sansho \
+    && RUSTFLAGS="-C target-cpu=native" CARGO_BUILD_JOBS=4 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release --locked --bin sansho \
     && install -m 0755 target/release/sansho /usr/local/bin/sansho \
     && rm -rf /src/sansho /usr/local/cargo/registry /usr/local/cargo/git
 

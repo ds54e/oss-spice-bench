@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // calib_version: 2 — Diagnostic-only host L3/DRAM calibration probe (2 MiB aligned, raw samples + medians).
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>

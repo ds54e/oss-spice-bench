@@ -14,9 +14,13 @@ import aws_run as a
 
 class AWS(unittest.TestCase):
     def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(dir=".")
+        self.addCleanup(self._tmp.cleanup)
+        self.ledger = Path(self._tmp.name) / "campaign-ledger.json"
         self.args = SimpleNamespace(run_id="x", s3_bucket="example-bucket", repo="https://example.org/osb",
                                     subnet="subnet", ami="ami", security_group="sg", profile="profile",
-                                    resume=False, kill_test=False, max_budget_usd=25)
+                                    resume=False, kill_test=False, max_budget_usd=25,
+                                    campaign_ledger=self.ledger)
 
     def test_watchdog(self):
         body = a.user_data(self.args, "vm-1")
@@ -338,7 +342,8 @@ class SSH(unittest.TestCase):
                     with tarfile.open(cmd[-2]) as tar:
                         expected_files = set(a.BUILD_FILES) | {
                             str(p) for d in a.BUILD_DIRS if Path(d).is_dir()
-                            for p in Path(d).rglob("*") if p.is_file()
+                            for p in Path(d).rglob("*")
+                            if p.is_file() and "__pycache__" not in p.parts and p.suffix not in (".pyc", ".pyo")
                         }
                         self.assertEqual(set(tar.getnames()), expected_files)
                         self.assertNotIn(self.key.name, tar.getnames())
@@ -386,3 +391,13 @@ class SSH(unittest.TestCase):
             with patch("sys.argv", argv), patch("aws_run.aws", side_effect=AssertionError), \
                     patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
                 a.main()
+
+    def test_scored_launches_require_campaign_ledger(self):
+        args_s3 = SimpleNamespace(run_id="x", s3_bucket="b", repo="https://example.org/osb",
+                                  subnet="s", ami="a", security_group="g", profile="p",
+                                  resume=False, kill_test=False, max_budget_usd=25, campaign_ledger=None)
+        with patch("aws_run.preflight"), patch("aws_run.leftovers", return_value=[]), \
+                patch("aws_run.objects", return_value=[]), patch("aws_run.launch") as launch:
+            with self.assertRaisesRegex(ValueError, "campaign-ledger"):
+                a.execute(args_s3)
+            launch.assert_not_called()

@@ -120,11 +120,12 @@ def piecewise_linear_abs_integral(u, y):
 
 
 def score_supply_charge(ref, actual, supply_vectors, fraction=1.0, *, start_s=0.0, end_s=None,
-                        windows=None, ref_span=None, act_span=None):
-    """Signed time-weighted charge conservation over full span AND equal sub-windows.
+                        windows=None, ref_span=None, act_span=None,
+                        ref_windows=None, act_windows=None):
+    """Signed time-weighted charge conservation over full span AND sub-windows.
 
-    If ref_span=(r0, r1) and act_span=(a0, a1) are given (e.g. phase-shifted oscillator settled cycles),
-    integrates each waveform over its own aligned cycle window and compares total charge & sub-windows.
+    If ref_windows and act_windows are supplied (e.g., cycle-aligned 5-cycle oscillator sub-windows),
+    integrates each waveform over its own exact cycle boundaries; otherwise splits span into n_win windows.
     """
     g = ACCURACY_GATES_V02["supply_charge"]
     n_win = g["windows"] if windows is None else windows
@@ -134,13 +135,15 @@ def score_supply_charge(ref, actual, supply_vectors, fraction=1.0, *, start_s=0.
     a0, a1 = act_span if act_span is not None else (r0, r1)
     v1._check(r1 > r0 and a1 > a0 and n_win >= 1, "invalid charge span")
 
-    r_dur = r1 - r0
-    a_dur = a1 - a0
     r_bounds = [(r0, r1)]
     a_bounds = [(a0, a1)]
-    if n_win > 1:
-        r_step = r_dur / n_win
-        a_step = a_dur / n_win
+    if ref_windows is not None and act_windows is not None:
+        v1._check(len(ref_windows) == len(act_windows), "mismatched cycle windows")
+        r_bounds.extend(ref_windows)
+        a_bounds.extend(act_windows)
+    elif n_win > 1:
+        r_step = (r1 - r0) / n_win
+        a_step = (a1 - a0) / n_win
         r_bounds.extend((r0 + i * r_step, r0 + (i + 1) * r_step) for i in range(n_win))
         a_bounds.extend((a0 + i * a_step, a0 + (i + 1) * a_step) for i in range(n_win))
 
@@ -336,7 +339,7 @@ def _cycles_v02(plot, name, vdd, settle):
     spread_pct = 100.0 * (max(periods) - min(periods)) / mean_p
     amplitude = _exact_rms_amplitude(t, y, start, end)
     high = math.fsum(f - r for f, r in zip(falls, rises_after_discard))
-    return n / (end - start), amplitude, 100.0 * high / (end - start), spread_pct, (start, end)
+    return n / (end - start), amplitude, 100.0 * high / (end - start), spread_pct, rises_after_discard[:n + 1]
 
 
 @v1._scorer
@@ -345,12 +348,12 @@ def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time
     g = ACCURACY_GATES_V02["oscillator"]
     max_dt = observed_max_dt(actual)
     metrics = {}
-    first_spans = None
+    first_rises = None
     for name in vectors:
-        f, a, d, sp, ref_span = _cycles_v02(ref, name, vdd, settle_time_s)
-        f2, a2, d2, sp2, act_span = _cycles_v02(actual, name, vdd, settle_time_s)
-        if first_spans is None:
-            first_spans = (ref_span, act_span)
+        f, a, d, sp, ref_rises = _cycles_v02(ref, name, vdd, settle_time_s)
+        f2, a2, d2, sp2, act_rises = _cycles_v02(actual, name, vdd, settle_time_s)
+        if first_rises is None:
+            first_rises = (ref_rises, act_rises)
         f_lim = fraction * f * g["frequency_relative"]
         a_lim = fraction * a * g["amplitude_relative"]
         d_lim = fraction * g["duty_percentage_points"]
@@ -358,7 +361,8 @@ def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time
         v1._check(a > 0 and v1._within(abs(f2 - f), f_lim), name + " frequency")
         v1._check(v1._within(abs(a2 - a), a_lim), name + " amplitude")
         v1._check(v1._within(abs(d2 - d), d_lim), name + " duty")
-        # Both absolute settled-period stability AND delta vs ref
+        # Both ref and candidate MUST individually satisfy absolute settled-period stability AND delta
+        v1._check(v1._within(sp, g["period_spread_pp"]), name + " unstable reference period spread")
         v1._check(v1._within(sp2, g["period_spread_pp"]), name + " unstable period spread")
         v1._check(v1._within(abs(sp2 - sp), sp_lim), name + " period spread delta")
         metrics[name] = dict(
@@ -371,11 +375,18 @@ def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time
             duty_pct_of_gate=100.0 * abs(d2 - d) / d_lim if d_lim > 0 else 0.0,
             observed_max_dt_s=max_dt,
         )
-    if supply_vectors and first_spans is not None:
-        # Phase-aligned cycle-window supply charge check so phase-shifted oscillators never false-fail
+    if supply_vectors and first_rises is not None:
+        # Cycle-aligned supply charge check (exact 5-cycle boundaries on both ref and candidate)
+        rr, ra = first_rises
+        n_cyc = len(rr) - 1
+        n_w = ACCURACY_GATES_V02["supply_charge"]["windows"] if windows is None else windows
+        step = max(1, n_cyc // n_w) if n_w > 1 else n_cyc
+        r_wins = [(rr[i], rr[min(i + step, n_cyc)]) for i in range(0, n_cyc, step)] if n_w > 1 else []
+        a_wins = [(ra[i], ra[min(i + step, n_cyc)]) for i in range(0, n_cyc, step)] if n_w > 1 else []
         metrics["_supply"] = score_supply_charge(
             ref, actual, supply_vectors, fraction=fraction,
-            ref_span=first_spans[0], act_span=first_spans[1], windows=windows,
+            ref_span=(rr[0], rr[-1]), act_span=(ra[0], ra[-1]),
+            ref_windows=r_wins, act_windows=a_wins, windows=n_w,
         )
     return metrics
 

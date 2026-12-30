@@ -17,8 +17,7 @@ RUN git init -q sumac && git -C sumac fetch --depth=1 https://github.com/analogj
     && git -C sumac checkout -q FETCH_HEAD \
     && test "$(git -C sumac rev-parse HEAD)" = "${SUMAC_COMMIT}" \
     && cd sumac \
-    && LOCK_FLAG=""; if [ -f Cargo.lock ]; then LOCK_FLAG="--locked"; fi \
-    && RUSTFLAGS="-C target-cpu=native" CARGO_BUILD_JOBS=4 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release ${LOCK_FLAG} --bin sumac \
+    && RUSTFLAGS="-C target-cpu=native" CARGO_BUILD_JOBS=4 CARGO_PROFILE_RELEASE_DEBUG=0 cargo build --release --locked --bin sumac \
     && install -m 0755 target/release/sumac /usr/local/bin/sumac \
     && rm -rf /src/sumac /usr/local/cargo/registry /usr/local/cargo/git
 

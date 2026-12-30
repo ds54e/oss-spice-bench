@@ -10,7 +10,24 @@ import os
 from pathlib import Path
 
 DEFAULT_OSDI = "/usr/local/lib/bsim4_ecl.osdi"
-PRESETS = {"cx", "ax", "mx", "vx"}
+ALLOWED_SETTINGS = {
+    "default": [],
+    "cx": ["--preset", "cx"],
+    "ax": ["--preset", "ax"],
+    "mx": ["--preset", "mx"],
+    "vx": ["--preset", "vx"],
+    "cx-1e-4": ["--preset", "cx", "--reltol", "1e-4"],
+    "cx-1e-5": ["--preset", "cx", "--reltol", "1e-5"],
+    "reltol-1e-4": ["--reltol", "1e-4"],
+    "reltol-1e-5": ["--reltol", "1e-5"],
+}
+
+
+def parse_zams_setting(setting):
+    key = (setting or "default").strip().lower()
+    if key not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported Zams setting {setting!r}; allowed: {sorted(ALLOWED_SETTINGS)}")
+    return list(ALLOWED_SETTINGS[key])
 
 
 def main():
@@ -37,18 +54,11 @@ def main():
     if args.subcommand == "sim":
         argv.extend(["--wave-grid", "accepted"])
 
-    setting = (args.setting or "default").strip().lower()
-    if setting != "default":
+    extra = parse_zams_setting(args.setting)
+    if extra:
         if args.subcommand != "sim":
-            raise SystemExit(f"transient setting {setting!r} is only valid for sim")
-        if setting in PRESETS:
-            argv.extend(["--preset", setting])
-        elif setting.startswith("cx-"):
-            argv.extend(["--preset", "cx", "--reltol", setting.split("-", 1)[1]])
-        elif setting.startswith("reltol-"):
-            argv.extend(["--reltol", setting.split("-", 1)[1]])
-        else:
-            raise SystemExit(f"unsupported Zams setting: {args.setting!r}")
+            raise SystemExit(f"transient setting {args.setting!r} is only valid for sim")
+        argv.extend(extra)
 
     os.environ["HOME"] = str(home)
     os.execvp("zams", argv)
