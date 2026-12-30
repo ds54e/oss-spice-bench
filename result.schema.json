@@ -207,8 +207,15 @@
       ]
     },
     "wall_s": {
-      "type": "number",
-      "minimum": 0
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "exit_code": {
       "anyOf": [
@@ -470,13 +477,16 @@
       "if": {
         "properties": {
           "schema_version": {"const": "bench.result/2"},
-          "stage": {"const": 2}
+          "stage": {"const": 2},
+          "repeat": {"minimum": 1}
         },
-        "required": ["schema_version", "stage"]
+        "required": ["schema_version", "stage", "repeat"]
       },
       "then": {
+        "required": ["timing_status"],
         "properties": {
-          "pair_id": {"type": "string", "minLength": 1}
+          "pair_id": {"type": "string", "minLength": 1},
+          "timing_status": {"enum": ["OK", "NOISY", "INVALID"]}
         }
       }
     }

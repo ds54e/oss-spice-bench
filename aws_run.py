@@ -21,8 +21,8 @@ PROJECT = "oss-spice-bench"
 # tmpfs size, per-simulator memory.max
 HOSTS = {INSTANCE: ("6G", "24G"), "c8a.2xlarge": ("2G", "12G")}
 BUILD_FILES = ("Dockerfile", "calib.c", "osb_exec.c", "bench.py", "verify.py",
-               "verify_v02.py", "v02_protocol.py", "host_runner.py", "fetch.py",
-               "manifest.json", "result.schema.json", "LICENSE")
+               "verify_v02.py", "v02_protocol.py", "v02_runner.py", "host_runner.py",
+               "fetch.py", "manifest.json", "result.schema.json", "LICENSE")
 BUILD_DIRS = ("simulators",)
 HARD_CAP = 25.0
 CAMPAIGN_HARD_CAP = 40.0
@@ -471,18 +471,26 @@ def execute(args):
         ledger = getattr(args, "campaign_ledger", None)
         if not getattr(args, "kill_test", False) and not ledger:
             raise ValueError("--campaign-ledger is required for scored S3 launches")
-        aws("s3api", "put-object", "--bucket", args.s3_bucket, "--if-none-match", "*",
-            "--key", f"runs/{args.run_id}/{label}.reserved", "--metadata", f"hours={hours}")
+        cid = getattr(args, "campaign_id", None) or project
+        reserved_in_ledger = False
         if ledger and not getattr(args, "kill_test", False):
             v02_protocol.reserve_campaign_vm(
                 ledger,
-                campaign_id=getattr(args, "campaign_id", None) or project,
+                campaign_id=cid,
                 vm_run_id=args.run_id,
                 attempt=label,
                 hours=hours,
                 vm_cap_usd=getattr(args, "vm_cap_usd", v02_protocol.DEFAULT_VM_CAP_USD),
                 campaign_cap_usd=getattr(args, "campaign_cap_usd", CAMPAIGN_HARD_CAP),
             )
+            reserved_in_ledger = True
+        try:
+            aws("s3api", "put-object", "--bucket", args.s3_bucket, "--if-none-match", "*",
+                "--key", f"runs/{args.run_id}/{label}.reserved", "--metadata", f"hours={hours}")
+        except Exception:
+            if reserved_in_ledger:
+                v02_protocol.release_campaign_vm(ledger, campaign_id=cid, vm_run_id=args.run_id, attempt=label)
+            raise
         launch(request, args.kill_test, hours=hours)
         wait_for_cleanup(project, pair_tag=pair_tag)
         if args.kill_test:

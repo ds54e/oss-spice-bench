@@ -1076,7 +1076,9 @@ class Runner:
         if close_block:
             flags = sorted(set(flags + r["noise_flags"]))
         r.update(calib_before=before, calib_after=after, noise_flags=flags)
-        noisy = flags and r["stage"] == 2 and r["repeat"]
+        noisy = bool(flags and r["stage"] == 2 and r["repeat"])
+        if r["stage"] == 2 and r["repeat"]:
+            r["timing_status"] = "NOISY" if noisy else "OK"
         if noisy and r["status"] == "PASS":
             r.update(status="NOISY", reason=", ".join(flags))
         publish(r, self.out, self.args.s3_prefix)
@@ -1463,6 +1465,13 @@ def main():
     p.add_argument("--completed", nargs="*", default=[])
     p.add_argument("--report", type=Path)
     p.add_argument("--rerun", action="store_true", help="report only the noisy campaign's paired rerun")
+    p.add_argument("--protocol", choices=("v0.1", "v0.2"), default="v0.1",
+                   help="benchmark protocol epoch (v0.2 uses 8-vCPU zero-trust container runner)")
+    p.add_argument("--engines", nargs="*", default=["ngspice-47", "zams"],
+                   help="engine adapter IDs under simulators/ for --protocol v0.2")
+    p.add_argument("--runtime", default="podman", choices=("podman", "docker"))
+    p.add_argument("--exec-wrapper", type=Path, default=None,
+                   help="path to host-owned static osb-exec binary for --protocol v0.2")
     args = p.parse_args()
     if args.budget_s <= 0:
         p.error("--budget-s must be positive")
@@ -1487,6 +1496,25 @@ def main():
     for setting in args.selections:
         if not re.fullmatch(r"[148]_(klu|sparse)-1e-[345]_(default|cx|ax)", setting):
             p.error("invalid selection")
+    if args.protocol == "v0.2":
+        import host_runner
+        import v02_runner
+
+        sims_root = Path(__file__).resolve().parent / "simulators"
+        specs = {eng: host_runner.load_adapter(sims_root / eng) for eng in args.engines}
+        v2r = v02_runner.V02Runner(
+            m, inputs_dir=args.inputs, output_dir=args.output, run_id=args.run_id,
+            instance_id=args.instance, instance_type=args.instance_type,
+            deadline_epoch=args.deadline, budget_s=args.budget_s, runtime=args.runtime,
+            exec_wrapper_path=args.exec_wrapper, specs=specs,
+            calibrate_fn=calibrate if shutil.which("calib") else None,
+        )
+        try:
+            v2r.run()
+        except v02_runner.V02Deadline:
+            print("v0.2 watchdog margin reached. Resume whole block on a fresh VM.")
+        return
+
     runner = Runner(args, m)
     if args.ngspice_only_preflight:
         try:

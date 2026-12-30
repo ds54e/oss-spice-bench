@@ -87,22 +87,39 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
     joined = _join_continuations(text)
     analysis = _detect_analysis(joined)
 
-    # First pass for .op: locate a DC voltage source (optional 'dc' keyword) before deciding to rewrite .op
+    # First pass for .op: locate a TOP-LEVEL DC voltage source (skipping .subckt bodies; supports dc=V / dc V / V)
     op_dc_source = None
     if analysis == "op":
+        subckt_depth = 0
         for idx, line in enumerate(joined):
             if idx == 0:
                 continue
             s = _strip_inline_comment(line).strip()
-            m_vs = re.match(r"(?i)^(v\w+)\s+\S+\s+\S+\s+(?:dc\s+)?([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*)\b", s)
+            if not s or s.startswith("*"):
+                continue
+            c0 = s.split()[0].lower()
+            if c0 == ".subckt":
+                subckt_depth += 1
+                continue
+            if c0 == ".ends":
+                subckt_depth = max(0, subckt_depth - 1)
+                continue
+            if subckt_depth > 0:
+                continue
+            m_vs = re.match(
+                r"(?i)^(v\w+)\s+\S+\s+\S+\s+(?:dc(?:\s*=\s*|\s+))?([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z]*)\b",
+                s,
+            )
             if m_vs:
                 op_dc_source = (m_vs.group(1), m_vs.group(2))
                 break
 
+    print_kind = "dc" if (analysis == "op" and op_dc_source is not None) else analysis
     out = []
     save_vecs = []
     seen_scale = False
     has_target_print = False
+    target_file_tok = f"file={raw_path}".lower()
 
     for idx, line in enumerate(joined):
         if idx == 0:
@@ -123,8 +140,11 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
             save_vecs.extend(stripped.split()[1:])
             continue
         if card == ".print":
-            norm_p = re.sub(r"\s*=\s*", "=", stripped)
-            if f"file={raw_path}" in norm_p:
+            norm_toks = [t.lower() for t in re.sub(r"\s*=\s*", "=", stripped).split()]
+            if (len(norm_toks) >= 4
+                    and norm_toks[1] == print_kind
+                    and "format=raw" in norm_toks
+                    and target_file_tok in norm_toks):
                 has_target_print = True
         if card == ".op" and analysis == "op" and op_dc_source is not None:
             # Xyce .op does not write SPICE3 raw plots; convert single-point .op to degenerate 1-pt .dc
@@ -151,9 +171,6 @@ def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, meth
     if analysis == "op" and op_dc_source is not None:
         src_name, src_val = op_dc_source
         inject.append(f".dc {src_name} {src_val} {src_val} 1")
-        print_kind = "dc"
-    else:
-        print_kind = analysis
 
     if scale_m is not None and not seen_scale:
         inject.append(f".options parser scale={scale_m}")

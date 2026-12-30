@@ -113,12 +113,26 @@ class HostRunnerTests(unittest.TestCase):
         self.assertIn(".options timeint reltol=1e-4", adapted)
         self.assertIn(".print tran format=raw file=/work/out/out.raw v(a) v(b)", adapted)
         self.assertNotIn(".dc ", adapted)
-        # .op with optional 'dc' keyword converts cleanly; .op without V-source keeps .op
-        op_ad = xy.adapt_deck_for_xyce("t\nV1 a 0 dc 1.8\nR1 a 0 1k\n.save i(V1)\n.op\n.end\n")
+        # .op with optional 'dc=' keyword & .subckt V-source skipped; .op without top V-source keeps .op
+        op_ad = xy.adapt_deck_for_xyce(
+            "t\n.subckt foo a b\nVinner a b 0.5\n.ends\nV1 a 0 dc=1.8\nR1 a 0 1k\n.save i(V1)\n.op\n.end\n"
+        )
         self.assertIn(".dc V1 1.8 1.8 1", op_ad)
+        self.assertNotIn("Vinner 0.5", op_ad)
         self.assertIn(".print dc format=raw file=/work/out/out.raw i(V1)", op_ad)
         op_nosrc = xy.adapt_deck_for_xyce("t\nI1 0 a 1m\nR1 a 0 1k\n.op\n.end\n")
         self.assertIn(".op", op_nosrc)
+        # Non-exact .print (.raw.bak or format=std) MUST NOT suppress our target RAW .print!
+        p_bak = xy.adapt_deck_for_xyce(
+            "t\n.tran 1n 10n\n.print tran format=raw file=/work/out/out.raw.bak v(a)\n.save v(a)\n.end\n",
+            raw_path="/work/out/out.raw",
+        )
+        self.assertIn(".print tran format=raw file=/work/out/out.raw v(a)", p_bak)
+        p_std = xy.adapt_deck_for_xyce(
+            "t\n.tran 1n 10n\n.print tran format=std file=/work/out/out.raw v(a)\n.save v(a)\n.end\n",
+            raw_path="/work/out/out.raw",
+        )
+        self.assertIn(".print tran format=raw file=/work/out/out.raw v(a)", p_std)
         # Detects .ac and .dc analyses properly (Step-0 parity!)
         ac_ad = xy.adapt_deck_for_xyce("ac\n.ac lin 1 1k 1k\n.save i(vx)\n", raw_path="/work/out/out.raw")
         self.assertIn(".print ac format=raw file=/work/out/out.raw i(vx)", ac_ad)
@@ -155,6 +169,7 @@ class HostRunnerTests(unittest.TestCase):
     def test_validate_exec_meta_rejects_tampering_and_mismatch(self):
         self.assertEqual(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "abc"}, outer_wall_s=1.2, rc=0, expected_nonce="abc"), (True, None))
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "wrong"}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
+        self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0, "nonce": "日本語"}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 1.0, "exit_code": 0}, outer_wall_s=1.2, rc=0, expected_nonce="abc")[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 5.0, "exit_code": 0}, outer_wall_s=1.2, rc=0)[0])
         self.assertFalse(hr.validate_exec_meta({"exec_wall_s": 0.001, "exit_code": 0}, outer_wall_s=5.0, rc=0, max_overhead_s=2.0)[0])
@@ -216,6 +231,27 @@ class HostRunnerTests(unittest.TestCase):
                 )
             self.assertEqual(res["status"], "INFRA_INVALID")
             self.assertIsNone(res["wall_s"])
+
+            # Exit 0 without producing out.raw MUST be WRONG (NOT INFRA_INVALID!)
+            fake_ok = Mock(returncode=0)
+            with patch("host_runner.subprocess.run", return_value=fake_ok), \
+                 patch("host_runner.inspect_container_resources", return_value={"oom_killed": False, "peak_rss_bytes": None, "cpu_s": None, "exit_code": 0}), \
+                 patch("host_runner.remove_container_best_effort"):
+                res_missing, _ = hr.run_container_once(
+                    spec, deck, threads=8, enforce_swap_zero=False, exec_wrapper_path=None,
+                )
+            self.assertEqual(res_missing["status"], "WRONG")
+
+            # Podman exit 125 (INFRA_INVALID) MUST set wall_s=None even without wrapper!
+            fake_125 = Mock(returncode=125)
+            with patch("host_runner.subprocess.run", return_value=fake_125), \
+                 patch("host_runner.inspect_container_resources", return_value={"oom_killed": False, "peak_rss_bytes": None, "cpu_s": None, "exit_code": 125}), \
+                 patch("host_runner.remove_container_best_effort"):
+                res_125, _ = hr.run_container_once(
+                    spec, deck, threads=8, enforce_swap_zero=False, exec_wrapper_path=None,
+                )
+            self.assertEqual(res_125["status"], "INFRA_INVALID")
+            self.assertIsNone(res_125["wall_s"])
 
     def test_exact_abba_schedule_and_strict_complete_ok_ratio_rendering(self):
         plans = hr.pairwise_anchor_schedule("d1", "00" * 32, ["zams"], 4, run_id="r1", boot_id="b1", threads=8)

@@ -257,6 +257,34 @@ def reserve_campaign_vm(ledger_path, *, campaign_id, vm_run_id, hours, attempt="
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
+def release_campaign_vm(ledger_path, *, campaign_id, vm_run_id, attempt="vm-1"):
+    """Atomically roll back an unlaunched reservation (e.g. if S3 put-object fails before EC2 launch)."""
+    path = Path(ledger_path)
+    if not path.exists():
+        return False
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    with lock_path.open("a+") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            data = json.loads(path.read_text())
+            if data.get("campaign_id") != campaign_id:
+                return False
+            key = (vm_run_id, str(attempt))
+            before = len(data["entries"])
+            data["entries"] = [
+                e for e in data["entries"]
+                if (e.get("vm_run_id"), str(e.get("attempt", "vm-1"))) != key
+            ]
+            if len(data["entries"]) == before:
+                return False
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(json.dumps(data, indent=2) + "\n")
+            tmp.replace(path)
+            return True
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
 def render_v02_scoreboard_markdown(summary_rows, deck_matrix, *, campaign_id="v0.2",
                                    reference_note="ngspice-47 (KLU, TMAX/2, ref-a/ref-b <= 20% gate)"):
     """Render the locked v0.2 Page-1 transparency scoreboard (Best on 8-vCPU c8a.2xlarge)."""

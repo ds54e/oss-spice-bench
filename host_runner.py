@@ -351,7 +351,7 @@ def validate_exec_meta(meta, *, outer_wall_s, rc, max_overhead_s=2.0, expected_n
         return False, "missing or invalid osb-exec metadata"
     if expected_nonce is not None:
         got = meta.get("nonce")
-        if not isinstance(got, str) or not hmac.compare_digest(got, expected_nonce):
+        if not isinstance(got, str) or not hmac.compare_digest(got.encode("utf-8"), expected_nonce.encode("utf-8")):
             return False, "osb-exec nonce mismatch (possible tampering)"
     ew = meta.get("exec_wall_s")
     if not isinstance(ew, (int, float)) or isinstance(ew, bool) or not math.isfinite(ew) or ew <= 0:
@@ -444,9 +444,11 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
             except Exception:
                 pass
 
-        # Read & strictly validate osb-exec metadata (NEVER trust on timeout; NEVER silently fallback)
-        exec_meta = None
+        # Read & strictly validate osb-exec metadata BEFORE trusting ANY field (including cgroup_oom_kill!)
+        raw_meta = None
         meta_err = None
+        ok_meta = False
+        v_err = None
         if exec_wrapper_path is not None and not timed_out:
             meta_path = meta_dir / "exec.json"
             try:
@@ -455,12 +457,19 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                 if not isinstance(parsed, dict):
                     meta_err = "osb-exec meta is not a JSON object"
                 else:
-                    exec_meta = parsed
+                    raw_meta = parsed
             except Exception as exc:
                 meta_err = f"osb-exec meta read failed: {exc}"
+            max_ov = max(2.0, 3.0 * (startup_overhead_s or 0.5))
+            ok_meta, v_err = (False, meta_err) if meta_err else validate_exec_meta(
+                raw_meta, outer_wall_s=outer_wall_s, rc=rc,
+                max_overhead_s=max_ov, expected_nonce=exec_nonce,
+            )
+
+        exec_meta = raw_meta if ok_meta else None
 
         oom_killed = bool(inspected.get("oom_killed"))
-        if isinstance(exec_meta, dict) and isinstance(exec_meta.get("cgroup_oom_kill"), int) and exec_meta["cgroup_oom_kill"] > 0:
+        if exec_meta is not None and isinstance(exec_meta.get("cgroup_oom_kill"), int) and exec_meta["cgroup_oom_kill"] > 0:
             oom_killed = True
 
         status, reason = classify_container_outcome(
@@ -468,15 +477,12 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
         )
 
         wall_s = outer_wall_s
-        if exec_wrapper_path is not None and not timed_out and status not in ("RESOURCE_LIMIT", "INFRA_INVALID"):
-            max_ov = max(2.0, 3.0 * (startup_overhead_s or 0.5))
-            ok_meta, v_err = (False, meta_err) if meta_err else validate_exec_meta(
-                exec_meta, outer_wall_s=outer_wall_s, rc=rc,
-                max_overhead_s=max_ov, expected_nonce=exec_nonce,
-            )
+        if status == "INFRA_INVALID":
+            wall_s = None
+        elif exec_wrapper_path is not None and not timed_out:
             if ok_meta:
                 wall_s = float(exec_meta["exec_wall_s"])
-            else:
+            elif status != "RESOURCE_LIMIT":
                 # Missing/tampered/wrapper-failure meta is ALWAYS INFRA_INVALID (never CRASH, never outer wall!)
                 status, reason = "INFRA_INVALID", v_err
                 wall_s = None
@@ -495,8 +501,11 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                 if read_raw_fn is not None:
                     plot = read_raw_fn(raw_path)
             except OSError as exc:
-                status, reason = classify_container_outcome(rc, False, io_exc=exc, work_dir=base)
-                if status is None:
+                if getattr(exc, "errno", None) == errno.ENOSPC:
+                    status, reason = "INFRA_INVALID", "disk full (ENOSPC)"
+                    wall_s = None
+                else:
+                    # Missing/unreadable out.raw after exit 0 is WRONG (not INFRA_INVALID!)
                     status, reason = "WRONG", str(exc)
             except Exception as exc:
                 status, reason = "WRONG", str(exc)

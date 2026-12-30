@@ -401,3 +401,45 @@ class SSH(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "campaign-ledger"):
                 a.execute(args_s3)
             launch.assert_not_called()
+
+        # Ledger cap rejection MUST happen BEFORE S3 put-object (zero orphaned .reserved)!
+        ledger = self.root / "cap_ledger.json"
+        a.v02_protocol.reserve_campaign_vm(ledger, campaign_id="p", vm_run_id="prev", hours=8, campaign_cap_usd=5.0)
+        args_over = SimpleNamespace(run_id="x2", s3_bucket="b", repo="https://example.org/osb",
+                                    subnet="s", ami="a", security_group="g", profile="p", project_tag="p",
+                                    resume=False, kill_test=False, max_budget_usd=25,
+                                    campaign_ledger=ledger, campaign_id="p", campaign_cap_usd=5.0)
+        with patch("aws_run.preflight"), patch("aws_run.leftovers", return_value=[]), \
+                patch("aws_run.objects", return_value=[]), patch("aws_run.aws") as aws_mock, \
+                patch("aws_run.launch") as launch:
+            with self.assertRaisesRegex(ValueError, "exceeds cap"):
+                a.execute(args_over)
+            aws_mock.assert_not_called()
+            launch.assert_not_called()
+
+        # S3 put-object failure MUST roll back ledger reservation so retry succeeds!
+        ledger2 = self.root / "rb_ledger.json"
+        args_rb = SimpleNamespace(run_id="x3", s3_bucket="b", repo="https://example.org/osb",
+                                  subnet="s", ami="a", security_group="g", profile="p", project_tag="p",
+                                  resume=False, kill_test=False, max_budget_usd=25,
+                                  campaign_ledger=ledger2, campaign_id="p")
+        with patch("aws_run.preflight"), patch("aws_run.leftovers", return_value=[]), \
+                patch("aws_run.objects", return_value=[]), \
+                patch("aws_run.aws", side_effect=RuntimeError("s3 down")), \
+                patch("aws_run.launch") as launch:
+            with self.assertRaisesRegex(RuntimeError, "s3 down"):
+                a.execute(args_rb)
+            launch.assert_not_called()
+        self.assertEqual(json.loads(ledger2.read_text())["entries"], [])
+
+        # S3 pair_tag isolation & __pycache__ exclusion in verify_public_freeze_tag
+        with patch("aws_run.retry", side_effect=[{"Reservations": []}, {"Volumes": []}]) as r_mock:
+            self.assertEqual(a.leftovers("proj", pair_tag="pair-xyce"), [])
+            self.assertIn("Name=tag:Pair,Values=pair-xyce", r_mock.call_args_list[0].args)
+            self.assertIn("Name=tag:Pair,Values=pair-xyce", r_mock.call_args_list[1].args)
+        head = "a" * 40
+        ref = "refs/tags/manifest-freeze-v0.2"
+        with patch("aws_run.subprocess.check_output", side_effect=[
+            "!! simulators/xyce/__pycache__/runcpython-312.pyc\n", head, head, f"{head}\t{ref}\n"
+        ]):
+            a.verify_public_freeze_tag("https://example.org/osb", "manifest-freeze-v0.2", ("bench.py", "simulators"))
