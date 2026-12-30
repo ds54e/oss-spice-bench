@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""E2E Gate Canary adapter (v0.4): exercises container -> harness -> verify.py -> JSON.
+
+Reads `* CANARY: <MODE>` from the input deck and emits deterministic SPICE3 binary .raw
+output (or exits/hangs) to verify the entire host-runner + verifier + schema pipeline.
+Supported modes: PASS, BAD_WAVE, ZERO_AMP, CRASH, EMPTY_RAW, HANG.
+"""
+# SPDX-License-Identifier: Apache-2.0
+import argparse
+import math
+from pathlib import Path
+import re
+import struct
+import sys
+import time
+
+
+def write_binary_raw(path, times, values, vec_name="v(out)"):
+    header = (
+        "Title: osb canary\n"
+        "Date: 2026-12-30\n"
+        "Plotname: Transient Analysis\n"
+        "Flags: real\n"
+        "No. Variables: 2\n"
+        f"No. Points: {len(times)}\n"
+        "Variables:\n"
+        "\t0\ttime\ttime\n"
+        f"\t1\t{vec_name}\tvoltage\n"
+        "Binary:\n"
+    ).encode()
+    with Path(path).open("wb") as f:
+        f.write(header)
+        pack = struct.Struct("=dd").pack
+        for t, v in zip(times, values):
+            f.write(pack(t, v))
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--deck", type=Path, required=True)
+    p.add_argument("--raw", type=Path, required=True)
+    p.add_argument("--threads", type=int, default=1)
+    args = p.parse_args()
+
+    text = args.deck.read_text(errors="replace")
+    m = re.search(r"(?im)^\*\s*CANARY:\s*([A-Z0-9_]+)", text)
+    mode = m.group(1) if m else "PASS"
+
+    if mode == "CRASH":
+        sys.stderr.write("canary simulated crash\n")
+        return 2
+    if mode == "HANG":
+        time.sleep(3600)
+        return 0
+    if mode == "EMPTY_RAW":
+        args.raw.write_bytes(b"")
+        return 0
+
+    # 1001 points over 0..1us; sine wave 10 MHz, 0.5V amp around 0.9V
+    n = 1001
+    stop = 1e-6
+    times = [stop * i / (n - 1) for i in range(n)]
+    if mode == "PASS":
+        vals = [0.9 + 0.5 * math.sin(math.tau * 10e6 * t) for t in times]
+    elif mode == "BAD_WAVE":
+        vals = [0.9 + 0.5 * math.sin(math.tau * 10e6 * t) + 0.15 for t in times]
+    elif mode == "ZERO_AMP":
+        vals = [0.9 for _ in times]
+    else:
+        sys.stderr.write(f"unknown canary mode: {mode}\n")
+        return 3
+
+    write_binary_raw(args.raw, times, vals)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

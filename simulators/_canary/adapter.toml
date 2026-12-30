@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "_canary"
+adapter_version = "v0.4.0-canary"
+license_engine = "Apache-2.0"
+model_backend = "synthetic_canary"
+supports_threads = [1, 4, 8]
+supports_pdks = ["synthetic"]

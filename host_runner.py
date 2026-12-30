@@ -1,0 +1,494 @@
+"""v0.1.2 Host-Side Container Runner (zero-trust simulator boundary, hardened).
+
+Host owns ALL lifecycle & measurement invariants:
+- Adapter & Layer-2 MODEL_LICENSES.toml verification (may_run & may_publish required)
+- SwapTotal == 0 assertion before calibration and before every timed block
+- External time.monotonic_ns() stopwatch + /proc/stat steal_pct delta over pinned CPUs
+- Container startup overhead measurement & short-deck bias bound (startup <= 5% of wall_s)
+- Explicit thread env caps (OMP/RAYON/OPENBLAS/MKL_NUM_THREADS) to forbid oversubscription
+- Resource isolation: --network=none, --cpuset-cpus, --memory=12g --memory-swap=12g
+- Deferred container removal: inspect real State.OOMKilled + cgroup memory.events/memory.peak/cpu.stat
+  BEFORE `rm -f` in finally (never relies on exit-137 guesswork alone)
+- Safe raw file opening: O_RDONLY | O_NOFOLLOW + regular file + max_raw_bytes cap
+- Multi-engine resume key includes pair_id
+- Broken engine isolation: marks failing contestant STALE without blocking others
+- O(E) pairwise AB/BA/BA/AB scheduling against frozen anchor (ngspice-47) ONLY
+"""
+# SPDX-License-Identifier: Apache-2.0
+from dataclasses import dataclass
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import statistics
+import subprocess
+import tempfile
+import time
+import tomllib
+
+ANCHOR_ENGINE = "ngspice-47"
+DEFAULT_MEMORY_LIMIT = "12g"
+DEFAULT_MAX_RAW_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB safety cap
+STARTUP_OVERHEAD_MAX_FRAC = 0.05
+
+
+def _valid_id(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def assert_swap_zero(meminfo="/proc/meminfo"):
+    for line in Path(meminfo).read_text().splitlines():
+        if line.startswith("SwapTotal:"):
+            kib = int(line.split()[1])
+            if kib != 0:
+                raise RuntimeError(f"SwapTotal must be 0, found {kib} kB")
+            return
+    raise RuntimeError("SwapTotal missing from /proc/meminfo")
+
+
+def read_boot_id(path="/proc/sys/kernel/random/boot_id"):
+    val = Path(path).read_text().strip()
+    if not _valid_id(val):
+        raise RuntimeError("empty boot_id")
+    return val
+
+
+def cpu_ticks(threads, stat_path="/proc/stat"):
+    cpus = {f"cpu{i}" for i in range(threads)}
+    total = steal = 0
+    for line in Path(stat_path).read_text().splitlines():
+        parts = line.split()
+        if parts and parts[0] in cpus:
+            vals = [int(x) for x in parts[1:9]]
+            total += sum(vals)
+            steal += vals[7]
+            cpus.remove(parts[0])
+    if cpus:
+        raise RuntimeError(f"pinned CPUs missing from {stat_path}: {sorted(cpus)}")
+    return total, steal
+
+
+def steal_delta_pct(before, after):
+    dt = after[0] - before[0]
+    return 100.0 * (after[1] - before[1]) / dt if dt > 0 else 0.0
+
+
+def open_raw_safely(raw_path, *, max_bytes=DEFAULT_MAX_RAW_BYTES):
+    """Open out.raw with O_NOFOLLOW, verify regular file and size cap, return open binary file."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(raw_path), flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError("out.raw is a symlink (forbidden)") from exc
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("out.raw is not a regular file")
+        if st.st_size > max_bytes:
+            raise ValueError(f"out.raw exceeds max_bytes ({st.st_size} > {max_bytes})")
+        return os.fdopen(fd, "rb")
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def parse_cgroup_cpu_stat(text):
+    """Parse cgroup v2 cpu.stat usage_usec -> seconds (float) or None."""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "usage_usec":
+            return int(parts[1]) / 1e6
+    return None
+
+
+def inspect_container_resources(runtime, cname):
+    """Inspect stopped container for OOMKilled + cgroup memory.events/memory.peak/cpu.stat."""
+    oom_killed = False
+    peak_rss_bytes = None
+    cpu_s = None
+    exit_code = None
+    try:
+        p = subprocess.run([runtime, "inspect", cname], capture_output=True, text=True, timeout=15)
+        if p.returncode == 0:
+            data = json.loads(p.stdout)
+            info = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else {})
+            st = info.get("State") or {}
+            oom_killed = bool(st.get("OOMKilled", False))
+            if "ExitCode" in st:
+                exit_code = int(st["ExitCode"])
+            cg_path = st.get("CgroupPath") or (info.get("HostConfig") or {}).get("CgroupParent")
+            if cg_path and Path(cg_path).is_dir():
+                ev_file = Path(cg_path) / "memory.events"
+                if ev_file.is_file():
+                    for line in ev_file.read_text().splitlines():
+                        parts = line.split()
+                        if len(parts) == 2 and parts[0] == "oom_kill" and int(parts[1]) > 0:
+                            oom_killed = True
+                pk_file = Path(cg_path) / "memory.peak"
+                if pk_file.is_file():
+                    peak_rss_bytes = int(pk_file.read_text().strip())
+                cpu_file = Path(cg_path) / "cpu.stat"
+                if cpu_file.is_file():
+                    cpu_s = parse_cgroup_cpu_stat(cpu_file.read_text())
+    except Exception:
+        pass
+    return {
+        "oom_killed": oom_killed,
+        "peak_rss_bytes": peak_rss_bytes,
+        "cpu_s": cpu_s,
+        "exit_code": exit_code,
+    }
+
+
+def remove_container_best_effort(runtime, cname):
+    try:
+        subprocess.run([runtime, "rm", "-f", cname], capture_output=True, timeout=15)
+    except Exception:
+        pass
+
+
+@dataclass(frozen=True)
+class AdapterSpec:
+    engine_id: str
+    adapter_version: str
+    license_engine: str
+    model_backend: str
+    supports_threads: tuple
+    supports_pdks: tuple
+    directory: Path
+    image_ref: str
+    image_digest: str | None = None
+
+
+def load_adapter(adapter_dir, *, image_ref=None, image_digest=None):
+    """Load & audit simulators/<engine>/{adapter.toml, MODEL_LICENSES.toml}."""
+    d = Path(adapter_dir)
+    meta = tomllib.loads((d / "adapter.toml").read_text())
+    for key in ("engine_id", "adapter_version", "license_engine", "model_backend",
+                "supports_threads", "supports_pdks"):
+        if key not in meta:
+            raise ValueError(f"{d}: adapter.toml missing {key}")
+
+    lic_path = d / "MODEL_LICENSES.toml"
+    if meta["engine_id"] != "_canary":
+        if not lic_path.is_file():
+            raise ValueError(f"{d}: missing MODEL_LICENSES.toml")
+        lic_data = tomllib.loads(lic_path.read_text())
+        models = lic_data.get("models") or []
+        if not models:
+            raise ValueError(f"{d}: MODEL_LICENSES.toml has zero [[models]] entries")
+        for m in models:
+            if not m.get("may_run") or not m.get("may_publish"):
+                raise ValueError(
+                    f"{d}: model {m.get('name')!r} disallowed (may_run={m.get('may_run')}, "
+                    f"may_publish={m.get('may_publish')})"
+                )
+
+    slug = re.sub(r"[^a-z0-9]+", "-", meta["engine_id"].lower()).strip("-")
+    return AdapterSpec(
+        engine_id=meta["engine_id"],
+        adapter_version=meta["adapter_version"],
+        license_engine=meta["license_engine"],
+        model_backend=meta["model_backend"],
+        supports_threads=tuple(meta["supports_threads"]),
+        supports_pdks=tuple(meta["supports_pdks"]),
+        directory=d,
+        image_ref=image_ref or f"osb-{slug}:latest",
+        image_digest=image_digest,
+    )
+
+
+def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=None,
+                        threads=1, setting="default", memory_limit=DEFAULT_MEMORY_LIMIT,
+                        container_name=None, remove_on_exit=False, cpuset=None):
+    if threads not in spec.supports_threads:
+        raise ValueError(f"{spec.engine_id} does not support {threads}T (allowed: {spec.supports_threads})")
+    cpus = cpuset if cpuset is not None else ("0" if threads == 1 else f"0-{threads - 1}")
+    t_str = str(threads)
+    cmd = [runtime, "run"]
+    if remove_on_exit:
+        cmd.append("--rm")
+    cmd.extend([
+        "--network=none",
+        f"--cpuset-cpus={cpus}",
+        f"--memory={memory_limit}",
+        f"--memory-swap={memory_limit}",
+        "-e", "HOME=/work/home",
+        "-e", f"OMP_NUM_THREADS={t_str}",
+        "-e", f"RAYON_NUM_THREADS={t_str}",
+        "-e", f"OPENBLAS_NUM_THREADS={t_str}",
+        "-e", f"MKL_NUM_THREADS={t_str}",
+        "-v", f"{Path(deck_path).resolve()}:/work/deck.sp:ro",
+        "-v", f"{Path(home_dir).resolve()}:/work/home",
+        "-v", f"{Path(out_dir).resolve()}:/work/out",
+    ])
+    if container_name:
+        cmd.extend(["--name", container_name])
+    if pdk_dir is not None:
+        cmd.extend(["-v", f"{Path(pdk_dir).resolve()}:/pdk:ro"])
+    cmd.append(spec.image_ref)
+    cmd.extend(["--deck", "/work/deck.sp", "--raw", "/work/out/out.raw", "--threads", t_str])
+    if spec.engine_id != "_canary":
+        cmd.extend(["--setting", setting])
+    return cmd
+
+
+def measure_container_startup_overhead(runtime, spec, *, repeats=3):
+    """Measure median container launch/teardown overhead via entrypoint true no-op."""
+    samples = []
+    for _ in range(repeats):
+        t0 = time.monotonic_ns()
+        subprocess.run(
+            [runtime, "run", "--rm", "--network=none", "--entrypoint", "true", spec.image_ref],
+            capture_output=True, timeout=30,
+        )
+        samples.append((time.monotonic_ns() - t0) / 1e9)
+    return statistics.median(samples) if samples else 0.0
+
+
+def classify_container_outcome(rc, timed_out, *, oom_killed=False, stderr="", io_exc=None):
+    """Map container/host outcome to locked v0.1.2 status taxonomy."""
+    if io_exc is not None and getattr(io_exc, "errno", None) == errno.ENOSPC:
+        return "INFRA_INVALID", "disk full (ENOSPC)"
+    if "no space left on device" in stderr.lower():
+        return "INFRA_INVALID", "disk full (ENOSPC)"
+    if oom_killed or (rc == 137 and not timed_out):
+        return "RESOURCE_LIMIT", "cgroup memory limit (OOM kill)"
+    if timed_out:
+        return "TIMEOUT", "external deadline"
+    if rc != 0:
+        return "CRASH", f"container exit {rc}"
+    return None, None
+
+
+def resume_key_multi_engine(row):
+    """Uniquely identify a run row across multi-engine anchor-paired campaigns (includes pair_id)."""
+    return (
+        row["deck_id"],
+        row["engine_id"],
+        row["setting"],
+        row["threads"],
+        row.get("stage", 2),
+        row.get("pair_id") if row.get("stage", 2) == 2 else None,
+        row["repeat"],
+    )
+
+
+def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout_s=600,
+                       pdk_dir=None, runtime="podman", memory_limit=DEFAULT_MEMORY_LIMIT,
+                       work_parent=None, read_raw_fn=None, archive_zst_path=None,
+                       enforce_swap_zero=True, max_raw_bytes=DEFAULT_MAX_RAW_BYTES,
+                       startup_overhead_s=None, cpuset=None):
+    """Execute one container invocation under host-owned timing, cgroup inspect, and safe raw I/O."""
+    if enforce_swap_zero:
+        assert_swap_zero()
+
+    with tempfile.TemporaryDirectory(dir=work_parent) as tmp:
+        base = Path(tmp)
+        home_dir = base / "home"
+        out_dir = base / "out"
+        home_dir.mkdir()
+        out_dir.mkdir()
+        slug = re.sub(r"[^a-z0-9]+", "-", spec.engine_id.lower()).strip("-")
+        cname = f"osb-{slug}-{time.monotonic_ns()}"
+        cmd = build_container_cmd(
+            runtime, spec, deck_path=deck_path, out_dir=out_dir, home_dir=home_dir,
+            pdk_dir=pdk_dir, threads=threads, setting=setting,
+            memory_limit=memory_limit, container_name=cname, remove_on_exit=False,
+            cpuset=cpuset,
+        )
+
+        tick_threads = 8 if cpuset == "0-7" else threads
+        ticks_before = None
+        try:
+            ticks_before = cpu_ticks(tick_threads)
+        except Exception:
+            pass
+
+        t0 = time.monotonic_ns()
+        timed_out = False
+        io_exc = None
+        stderr = ""
+        rc = None
+        inspected = {"oom_killed": False, "peak_rss_bytes": None, "cpu_s": None, "exit_code": None}
+        try:
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+                rc = proc.returncode
+                stderr = proc.stderr or ""
+            except subprocess.TimeoutExpired as exc:
+                timed_out = True
+                rc = -9
+                stderr = (exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
+                subprocess.run([runtime, "kill", cname], capture_output=True, timeout=15)
+            except OSError as exc:
+                io_exc = exc
+                rc = -1
+                stderr = str(exc)
+            wall_s = (time.monotonic_ns() - t0) / 1e9
+            inspected = inspect_container_resources(runtime, cname)
+        finally:
+            remove_container_best_effort(runtime, cname)
+
+        steal_pct = None
+        if ticks_before is not None:
+            try:
+                steal_pct = steal_delta_pct(ticks_before, cpu_ticks(tick_threads))
+            except Exception:
+                pass
+
+        oom_killed = bool(inspected.get("oom_killed"))
+        status, reason = classify_container_outcome(
+            rc, timed_out, oom_killed=oom_killed, stderr=stderr, io_exc=io_exc
+        )
+        plot = None
+        raw_path = out_dir / "out.raw"
+        if status is None:
+            try:
+                with open_raw_safely(raw_path, max_bytes=max_raw_bytes) as fh:
+                    raw_bytes = fh.read()
+                if archive_zst_path is not None:
+                    subprocess.run(
+                        ["zstd", "-q", "-f", "-", "-o", str(archive_zst_path)],
+                        input=raw_bytes, check=True,
+                    )
+                if read_raw_fn is not None:
+                    plot = read_raw_fn(raw_path)
+            except OSError as exc:
+                status, reason = classify_container_outcome(rc, False, io_exc=exc)
+                if status is None:
+                    status, reason = "WRONG", str(exc)
+            except Exception as exc:
+                status, reason = "WRONG", str(exc)
+            finally:
+                if raw_path.is_symlink() or raw_path.exists():
+                    raw_path.unlink()
+
+        flags = []
+        if startup_overhead_s is not None and wall_s > 0 and startup_overhead_s > STARTUP_OVERHEAD_MAX_FRAC * wall_s:
+            flags.append("SHORT_DECK_OVERHEAD")
+
+        cpu_s = inspected.get("cpu_s")
+        effective_cores = (cpu_s / wall_s) if (cpu_s is not None and wall_s > 0) else None
+
+        return {
+            "engine_id": spec.engine_id,
+            "adapter_version": spec.adapter_version,
+            "image_digest": spec.image_digest,
+            "model_backend": spec.model_backend,
+            "threads": threads,
+            "setting": setting,
+            "wall_s": wall_s,
+            "cpu_s": cpu_s,
+            "effective_cores": effective_cores,
+            "startup_overhead_s": startup_overhead_s,
+            "peak_rss_bytes": inspected.get("peak_rss_bytes"),
+            "oom_killed": oom_killed,
+            "steal_pct": steal_pct,
+            "overhead_flags": flags,
+            "exit_code": rc,
+            "timed_out": timed_out,
+            "status": status,
+            "reason": reason,
+            "stderr_tail": stderr.splitlines()[-5:],
+        }, plot
+
+
+def probe_engines_with_stale_isolation(specs, probe_fn):
+    """Run health/build probe per engine. A broken contestant becomes STALE without blocking others."""
+    healthy = []
+    stale = {}
+    for spec in specs:
+        try:
+            ok, msg = probe_fn(spec)
+            if ok:
+                healthy.append(spec)
+            else:
+                if spec.engine_id == ANCHOR_ENGINE:
+                    raise RuntimeError(f"frozen anchor {ANCHOR_ENGINE} unhealthy: {msg}")
+                stale[spec.engine_id] = msg or "probe failed"
+        except Exception as exc:
+            if spec.engine_id == ANCHOR_ENGINE:
+                raise
+            stale[spec.engine_id] = str(exc)
+    return healthy, stale
+
+
+def abba_flipped(seed, repeat):
+    """Return True iff the pair order is reversed for exact AB/BA/BA/AB (repeat 0 is warmup)."""
+    if repeat <= 0:
+        return bool(seed & 1)
+    flip = ((repeat - 1) % 4) in (1, 2)
+    return flip ^ bool(seed & 1)
+
+
+def pairwise_anchor_schedule(deck_id, deck_sha256, contestants, repeats=4, *, run_id, boot_id, threads=8):
+    """Generate O(E) pairwise AB/BA/BA/AB blocks: each contestant paired directly with ANCHOR_ENGINE."""
+    seed = int(deck_sha256, 16) & 1
+    plans = []
+    for eng in contestants:
+        if eng == ANCHOR_ENGINE:
+            continue
+        pair_id = hashlib.sha256(
+            f"{run_id}|{boot_id}|{deck_id}|{threads}|{ANCHOR_ENGINE}|{eng}".encode()
+        ).hexdigest()[:16]
+        blocks = []
+        for rep in range(repeats + 1):
+            pair = (ANCHOR_ENGINE, eng)
+            ordered = pair[::-1] if abba_flipped(seed, rep) else pair
+            blocks.append({"block": rep, "repeat": rep, "order": list(ordered)})
+        plans.append({"anchor": ANCHOR_ENGINE, "contestant": eng, "pair_id": pair_id, "blocks": blocks})
+    return plans
+
+
+def render_multi_engine_markdown(rows, stale_engines=None):
+    """Render direct `engine vs ngspice-47` ratios ONLY; explicitly forbids transitive rankings."""
+    lines = [
+        "# Multi-Engine Paired Scoreboard (v0.1.2+ O(E) Anchor-Paired)",
+        "",
+        "Direct same-VM `ngspice-47 / contestant` ratios ONLY. "
+        "Transitive contestant-vs-contestant comparisons across separate anchor blocks are forbidden.",
+    ]
+    if stale_engines:
+        lines += ["", "## STALE Engines (isolated; did not block healthy engines)"]
+        for eng, reason in sorted(stale_engines.items()):
+            lines.append(f"- `{eng}`: STALE — {reason}")
+
+    by_pair = {}
+    for r in rows:
+        if r.get("stage", 2) != 2 or r.get("repeat", 0) <= 0:
+            continue
+        k = (r["deck_id"], r["threads"], r["pair_id"])
+        by_pair.setdefault(k, []).append(r)
+
+    lines += [
+        "",
+        "|Deck|Threads|Contestant|Anchor Status|Contestant Status|ngspice-47 / Contestant|",
+        "|---|---|---|---|---|---|",
+    ]
+    for (deck_id, threads, pair_id), grp in sorted(by_pair.items()):
+        insts = {r.get("instance", {}).get("id") for r in grp}
+        boots = {r.get("instance", {}).get("boot_id") for r in grp}
+        if len(insts) != 1 or not _valid_id(next(iter(insts))) or len(boots) != 1 or not _valid_id(next(iter(boots))):
+            raise ValueError(f"unpaired host/boot inside pair {pair_id}")
+        engines = sorted({r["engine_id"] for r in grp})
+        contestants = [e for e in engines if e != ANCHOR_ENGINE]
+        if len(contestants) != 1 or ANCHOR_ENGINE not in engines:
+            raise ValueError(f"pair {pair_id} must contain {ANCHOR_ENGINE} + exactly 1 contestant, got {engines}")
+        cont = contestants[0]
+        ga = [r for r in grp if r["engine_id"] == ANCHOR_ENGINE]
+        gb = [r for r in grp if r["engine_id"] == cont]
+        sa = "PASS" if all(r["status"] == "PASS" for r in ga) else next(r["status"] for r in ga if r["status"] != "PASS")
+        sb = "PASS" if all(r["status"] == "PASS" for r in gb) else next(r["status"] for r in gb if r["status"] != "PASS")
+        ratio = "—"
+        if sa == sb == "PASS":
+            wa = statistics.median(r["wall_s"] for r in ga)
+            wb = statistics.median(r["wall_s"] for r in gb)
+            ratio = f"{wa / wb:.3f}×"
+        lines.append(f"|{deck_id}|{threads}T|{cont}|{sa}|{sb}|{ratio}|")
+    return "\n".join(lines) + "\n"

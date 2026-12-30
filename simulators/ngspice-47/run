@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""v0.1.2 ngspice-47 container adapter (host owns timing/cgroups/swap/pinning).
+
+Fixes applied from 4-party audit:
+- Supports --setting (default, klu-1e-3, klu-1e-4, sparse-1e-3, sparse-1e-4, etc.)
+- Uses os.execvp() so signals (SIGSEGV=139, SIGKILL=137) are never mangled to 245/247.
+"""
+# SPDX-License-Identifier: Apache-2.0
+import argparse
+import os
+from pathlib import Path
+import re
+
+
+def parse_setting(setting, default_solver="klu"):
+    s = (setting or "default").strip().lower()
+    solver = default_solver
+    reltol = None
+    if s.startswith("sparse"):
+        solver = "sparse"
+    elif s.startswith("klu"):
+        solver = "klu"
+    m = re.search(r"([0-9]+e-[0-9]+)", s)
+    if m:
+        reltol = m.group(1)
+    return solver, reltol
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--deck", type=Path, required=True)
+    p.add_argument("--raw", type=Path, required=True)
+    p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--solver", choices=("klu", "sparse"), default="klu")
+    p.add_argument("--setting", default="default")
+    p.add_argument("--osdi", action="append", default=[])
+    args = p.parse_args()
+
+    solver, reltol = parse_setting(args.setting, default_solver=args.solver)
+    home = Path(os.environ.get("HOME", "/work/home"))
+    lines = ["set ngbehavior=hsa", "set ng_nomodcheck", f"set num_threads={args.threads}"]
+    if solver == "klu":
+        lines.append("option klu")
+    if reltol:
+        lines.append(f"option reltol={reltol}")
+    for osdi_path in args.osdi:
+        lines.append(f"osdi {osdi_path}")
+    (home / ".spiceinit").write_text("\n".join(lines) + "\n")
+
+    os.environ["HOME"] = str(home)
+    os.environ["OMP_NUM_THREADS"] = str(args.threads)
+    os.execvp("ngspice", ["ngspice", "-b", "-r", str(args.raw), str(args.deck)])
+
+
+if __name__ == "__main__":
+    main()

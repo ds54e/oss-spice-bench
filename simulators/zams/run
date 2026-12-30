@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""v0.1.2+ Zams container adapter (host owns timing/cgroups/swap/pinning).
+
+Uses os.execvp() so POSIX signals (SIGSEGV=139, SIGKILL=137) are never mangled.
+Requires empty HOME so no warm caches or private OSDI state can leak across runs.
+"""
+# SPDX-License-Identifier: Apache-2.0
+import argparse
+import os
+from pathlib import Path
+
+DEFAULT_OSDI = "/usr/local/lib/bsim4_ecl.osdi"
+PRESETS = {"cx", "ax", "mx", "vx"}
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--deck", type=Path, required=True)
+    p.add_argument("--raw", type=Path, required=True)
+    p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--setting", default="default")
+    p.add_argument("--subcommand", choices=("sim", "dc", "ac", "op"), default="sim")
+    p.add_argument("--osdi", default=DEFAULT_OSDI)
+    args = p.parse_args()
+
+    home = Path(os.environ.get("HOME", "/work/home"))
+    if home.is_dir() and any(home.iterdir()):
+        raise SystemExit(f"Zams requires empty HOME, found entries in {home}")
+
+    argv = [
+        "zams", args.subcommand,
+        "--netlist", str(args.deck),
+        "--threads", str(args.threads),
+        "--osdi", str(args.osdi),
+        "--raw-out", str(args.raw),
+    ]
+    if args.subcommand == "sim":
+        argv.extend(["--wave-grid", "accepted"])
+
+    setting = (args.setting or "default").strip().lower()
+    if setting != "default":
+        if args.subcommand != "sim":
+            raise SystemExit(f"transient setting {setting!r} is only valid for sim")
+        if setting in PRESETS:
+            argv.extend(["--preset", setting])
+        elif setting.startswith("cx-"):
+            argv.extend(["--preset", "cx", "--reltol", setting.split("-", 1)[1]])
+        elif setting.startswith("reltol-"):
+            argv.extend(["--reltol", setting.split("-", 1)[1]])
+        else:
+            raise SystemExit(f"unsupported Zams setting: {args.setting!r}")
+
+    os.environ["HOME"] = str(home)
+    os.execvp("zams", argv)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "zams"
+adapter_version = "v0.1.2-zams"
+repo = "https://github.com/ds54e/zams"
+license_engine = "Apache-2.0"
+model_backend = "osdi"
+supports_threads = [1, 4, 8]
+supports_pdks = ["sky130A", "ihp-sg13g2"]
+notes = "Requires empty HOME. Built/pulled alone during MINOR_REFRESH."

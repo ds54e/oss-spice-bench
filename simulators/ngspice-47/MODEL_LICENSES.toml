@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+[[models]]
+name = "ngspice-47-builtin-devices"
+spdx = "BSD-3-Clause"
+source = "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/ngspice-47.tar.gz"
+may_run = true
+may_redistribute = true
+may_publish = true

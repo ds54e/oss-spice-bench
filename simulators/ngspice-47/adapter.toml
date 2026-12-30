@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "ngspice-47"
+adapter_version = "v0.1.2-ngspice-47"
+license_engine = "BSD-3-Clause"
+model_backend = "builtin_c_bsim4_plus_osdi"
+supports_threads = [1, 4, 8]
+supports_pdks = ["sky130A", "ihp-sg13g2"]
+notes = "Frozen v1.x benchmark anchor (KLU + OpenMP). ngspice-48+ enters as a separate contestant."
