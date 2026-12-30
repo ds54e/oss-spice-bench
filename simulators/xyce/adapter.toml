@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 engine_id = "xyce"
-adapter_version = "v0.2.0-xyce-sky130"
+adapter_version = "v0.2.0-xyce-mpi-sky130"
 repo = "https://github.com/Xyce/Xyce"
 pinned_tag = "Release-7.10.0"
 license_engine = "GPL-3.0-only"
 model_backend = "builtin_cpp_bsim4"
-supports_threads = [1]
+supports_threads = [1, 4, 8]
 supports_pdks = ["sky130A"]
-notes = "Pure-OSS Trilinos 14.4.0 + OpenBLAS + SuiteSparse; ZERO MKL/ParMETIS/NICSLU/RAD/NONFREE; NO ADMS in v0.2."
+notes = "Pure-OSS MPI (OpenMPI + Trilinos 14.4.0 Zoltan PHG + OpenBLAS + SuiteSparse/AMD); ZERO ParMETIS/METIS/MKL/NICSLU/RAD/NONFREE; NO ADMS in v0.2."
