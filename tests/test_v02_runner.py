@@ -603,6 +603,31 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             self.assertIn("| `0/1` PASS |", rep_ab_clean)
             self.assertIn("| FLAKY |", rep_ab_clean)
 
+            # Attempt-1 NOISY -> Attempt-2 anchor-first ABORTED MUST report latest ABORTED (never attempt-1 PASS!)
+            ab2_state = {
+                "selections": {"zams": {"qualified": True, "setting": "default"}},
+                "admissions": {"d-ab2": "TIMED_CORE"},
+                "slots_by_engine": {"zams": ["default"]},
+                "deck_cohorts": {"d-ab2": "KNOWN"},
+                "completed_blocks": {
+                    "d-ab2|zams|1": {"pair_id": "p-a1", "outcome": "NOISY"},
+                    "d-ab2|zams|2": {"pair_id": "p-a2", "outcome": "ABORTED"},
+                },
+            }
+            ab2_rows = [
+                {"deck_id": "d-ab2", "cohort": "KNOWN", "engine_id": "zams", "stage": 2, "setting": "default",
+                 "repeat": rep, "attempt": 1, "pair_id": "p-a1", "status": "PASS", "timing_status": "NOISY",
+                 "wall_s": 10.0, "version": "v0.2", "instance": {"id": "i1", "boot_id": "b1"}}
+                for rep in (1, 2, 3, 4)
+            ] + [
+                {"deck_id": "d-ab2", "cohort": "KNOWN", "engine_id": "ngspice-47", "stage": 2, "setting": "klu-1e-4",
+                 "repeat": 0, "attempt": 2, "pair_id": "p-a2", "status": "FLAKY", "wall_s": 10.0},
+            ]
+            rep_ab2 = v2r.render_v02_report_from_rows(ab2_rows, ab2_state)
+            self.assertIn("| `0/1` PASS |", rep_ab2)
+            self.assertIn("| FLAKY |", rep_ab2)
+            self.assertNotIn("PASS (NOISY)", rep_ab2)
+
             # Missing explicit --ref-state MUST raise FileNotFoundError (never silently skip!)
             r_miss = v2r.V02Runner(
                 m, inputs_dir=root, output_dir=out, run_id="miss-ref", instance_id="i-m", boot_id="b-m",

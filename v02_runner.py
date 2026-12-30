@@ -304,9 +304,25 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
             ]
             comp_atts = [att for (dk, ek, att) in comp_blocks if dk == d and ek == eng]
             max_comp_att = max(comp_atts) if comp_atts else None
-            if s2_eng:
-                max_att = max(r.get("attempt", 1) for r in s2_eng)
-                att_rows = [r for r in s2_eng if r.get("attempt", 1) == max_att]
+            all_s2_atts = [r.get("attempt", 1) for r in s2_eng] + ([max_comp_att] if max_comp_att is not None else [])
+            latest_s2_att = max(all_s2_atts) if all_s2_atts else None
+            latest_att_rows = [r for r in s2_eng if r.get("attempt", 1) == latest_s2_att] if latest_s2_att is not None else []
+            latest_aborted = (
+                latest_s2_att is not None
+                and not latest_att_rows
+                and comp_blocks.get((d, eng, latest_s2_att), {}).get("outcome") == "ABORTED"
+            )
+            if latest_aborted:
+                comp_pid = comp_blocks[(d, eng, latest_s2_att)].get("pair_id")
+                a_ab = [
+                    r for r in rows
+                    if r["deck_id"] == d and r["engine_id"] == ANCHOR_ENGINE and r["stage"] == 2
+                    and comp_pid and r.get("pair_id") == comp_pid and r["status"] != "PASS"
+                ]
+                st = a_ab[-1]["status"] if a_ab else "INCOMPLETE"
+                per_deck_status[d][eng] = st
+            elif latest_att_rows:
+                att_rows = latest_att_rows
                 meas = [r for r in att_rows if r["repeat"] > 0]
                 if meas:
                     if all(r["status"] == "PASS" for r in meas) and len(meas) == 4 and {r["repeat"] for r in meas} == {1, 2, 3, 4}:
@@ -352,15 +368,6 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                             dt_ratios.append(dtr)
                         if apct is not None:
                             acc_pcts.append(apct)
-            elif max_comp_att is not None and comp_blocks[(d, eng, max_comp_att)].get("outcome") == "ABORTED":
-                comp_pid = comp_blocks[(d, eng, max_comp_att)].get("pair_id")
-                a_ab = [
-                    r for r in rows
-                    if r["deck_id"] == d and r["engine_id"] == ANCHOR_ENGINE and r["stage"] == 2
-                    and comp_pid and r.get("pair_id") == comp_pid and r["status"] != "PASS"
-                ]
-                st = a_ab[-1]["status"] if a_ab else "INCOMPLETE"
-                per_deck_status[d][eng] = st
             else:
                 s1 = [r for r in rows if r["deck_id"] == d and r["engine_id"] == eng and r["stage"] == 1 and r["setting"] == adopted]
                 if not s1:
@@ -403,21 +410,21 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                     )
                 ]
                 if def_rows and not any(r["status"] == "FLAKY" for r in def_rows):
-                    def_s2 = [r for r in def_rows if r["stage"] == 2]
-                    if def_s2:
-                        max_da = max(r.get("attempt", 1) for r in def_s2)
-                        da_rows = [r for r in def_s2 if r.get("attempt", 1) == max_da]
-                        da_meas = [r for r in da_rows if r["repeat"] > 0]
-                        if (da_meas and len(da_meas) == 4 and {r["repeat"] for r in da_meas} == {1, 2, 3, 4}
-                                and all(r["status"] == "PASS" for r in da_meas)) or (
-                            not da_meas and da_rows and da_rows[-1]["status"] == "PASS"
-                        ):
+                    if adopted == def_slot and latest_aborted:
+                        pass
+                    else:
+                        def_s2 = [r for r in def_rows if r["stage"] == 2]
+                        if def_s2:
+                            max_da = max(r.get("attempt", 1) for r in def_s2)
+                            da_rows = [r for r in def_s2 if r.get("attempt", 1) == max_da]
+                            da_meas = [r for r in da_rows if r["repeat"] > 0]
+                            if (da_meas and len(da_meas) == 4 and {r["repeat"] for r in da_meas} == {1, 2, 3, 4}
+                                    and all(r["status"] == "PASS" for r in da_meas)) or (
+                                not da_meas and da_rows and da_rows[-1]["status"] == "PASS"
+                            ):
+                                def_pass += 1
+                        elif def_rows[-1]["status"] == "PASS":
                             def_pass += 1
-                    elif not (
-                        adopted == def_slot and max_comp_att is not None
-                        and comp_blocks[(d, eng, max_comp_att)].get("outcome") == "ABORTED"
-                    ) and def_rows[-1]["status"] == "PASS":
-                        def_pass += 1
 
         meta_k = slot_meta.get(f"{eng}:{adopted}") or {}
         if acc_pcts:
