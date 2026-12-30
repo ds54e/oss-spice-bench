@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""v0.2 Sansho container adapter (K=4 official settings, os.execvp signal preservation)."""
+"""v0.2 Sansho container adapter (strict K=4 allowlist, os.execvp signal preservation)."""
 # SPDX-License-Identifier: Apache-2.0
 import argparse
 import os
 from pathlib import Path
-import re
+
+ALLOWED_SETTINGS = {
+    "default": (),
+    "reltol-3e-4": ("reltol=3e-4",),
+    "reltol-1e-4": ("reltol=1e-4",),
+    "reltol-1e-5": ("reltol=1e-5",),
+    "gear-1e-4": ("method=gear", "reltol=1e-4"),
+}
 
 
 def inject_spice_options(text, setting):
-    s = (setting or "default").strip().lower()
-    opts = []
-    m_rel = re.search(r"([0-9]+(?:\.[0-9]+)?e-[0-9]+)", s)
-    if m_rel:
-        opts.append(f"reltol={m_rel.group(1)}")
-    if "gear" in s:
-        opts.append("method=gear")
-    elif "trap" in s:
-        opts.append("method=trap")
+    key = (setting or "default").strip().lower()
+    if key not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported Sansho setting {setting!r}; allowed: {sorted(ALLOWED_SETTINGS)}")
+    opts = ALLOWED_SETTINGS[key]
     if not opts:
         return text
     lines = text.splitlines()
@@ -36,12 +38,12 @@ def main():
     p.add_argument("--setting", default="default")
     args = p.parse_args()
 
+    adapted_text = inject_spice_options(args.deck.read_text(), args.setting)
     deck_path = args.deck
     if (args.setting or "default").strip().lower() != "default":
         home = Path(os.environ.get("HOME", "/work/home"))
-        adapted = home / "sansho_deck.sp"
-        adapted.write_text(inject_spice_options(args.deck.read_text(), args.setting))
-        deck_path = adapted
+        deck_path = home / "sansho_deck.sp"
+        deck_path.write_text(adapted_text)
 
     os.environ["RAYON_NUM_THREADS"] = str(args.threads)
     os.execvp(

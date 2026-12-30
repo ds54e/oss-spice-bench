@@ -1,7 +1,7 @@
-"""Unit tests for v02_protocol.py (K=4 selection, 8-vCPU timeouts, NOISY split, $40 atomic ledger)."""
+"""Unit tests for v02_protocol.py (audited P0/P1 fixes: KNOWN filter, non-PASS disqualify, strict INVALID, $40 hard cap)."""
 # SPDX-License-Identifier: Apache-2.0
+import math
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
@@ -16,23 +16,25 @@ class V02ProtocolTests(unittest.TestCase):
         self.assertEqual(p.admission_v02(703.0), "GATE_ONLY")
         self.assertEqual(p.admission_v02(1801.0), "INELIGIBLE")
 
-        # Timed Core: floor 600s for A<75, 8x for 75<=A<=450, capped 3600s at A=600 (6x)
         self.assertEqual(p.timeouts_v02(50.0)["timeout_s"], 600)
         self.assertEqual(p.timeouts_v02(100.0)["timeout_s"], 800)
         self.assertEqual(p.timeouts_v02(600.0)["timeout_s"], 3600)
         self.assertEqual(p.timeouts_v02(100.0)["block_guard_s"], 5 * (100 + 800) + 120)
 
-        # Gate-only openram 703s -> T_gate = 2812s, guard = 703 + 2812 + 120 = 3635s (NOT 5x!)
         og = p.timeouts_v02(703.0, gate_only=True)
         self.assertEqual(og["timeout_s"], 2812)
         self.assertEqual(og["block_guard_s"], 3635)
 
-    def test_selection_case_b_hardest_deck_priority_and_case_a_fastest_with_deadband(self):
-        anchor = {"d1": 20.0, "d2": 50.0, "d3": 100.0, "d4": 200.0}
+    def test_selection_strictly_known_disqualifies_flaky_and_case_b_a(self):
+        anchor = {"d1": 20.0, "d2": 50.0, "d3": 100.0, "d4": 200.0, "unseen1": 80.0}
+        known = ["d1", "d2", "d3", "d4"]
         slots = ["default", "cx", "ax", "vx"]
 
-        # Case B: ax passes {d1,d2,d3} super fast; cx passes {d1,d2,d4} (harder deck d4!) -> cx MUST WIN!
+        # Unseen rows in stage1_rows MUST BE IGNORED; CRASH then PASS on same deck disqualifies!
         rows_b = [
+            {"deck_id": "unseen1", "setting": "ax", "status": "PASS", "wall_s": 1.0},
+            {"deck_id": "d4", "setting": "ax", "status": "CRASH", "wall_s": 1.0},
+            {"deck_id": "d4", "setting": "ax", "status": "PASS", "wall_s": 1.0},  # disqualified by prior CRASH!
             {"deck_id": "d1", "setting": "ax", "status": "PASS", "wall_s": 5.0},
             {"deck_id": "d2", "setting": "ax", "status": "PASS", "wall_s": 10.0},
             {"deck_id": "d3", "setting": "ax", "status": "PASS", "wall_s": 15.0},
@@ -40,48 +42,58 @@ class V02ProtocolTests(unittest.TestCase):
             {"deck_id": "d2", "setting": "cx", "status": "PASS", "wall_s": 50.0},
             {"deck_id": "d4", "setting": "cx", "status": "PASS", "wall_s": 200.0},
         ]
-        sel_b = p.select_global_config_v02(rows_b, list(anchor), anchor, slots)
-        self.assertEqual(sel_b["setting"], "cx")
+        sel_b = p.select_global_config_v02(rows_b, known, anchor, slots)
+        self.assertEqual(sel_b["setting"], "cx")  # passes harder d4; ax's d4 disqualified & unseen1 ignored!
 
-        # Case A: identical PASS set -> fastest wins (>2% gap)
+        # Case A: identical PASS set -> fastest wins (>2% gap); 2% deadband picks lower slot
         rows_a = [
             {"deck_id": "d1", "setting": "default", "status": "PASS", "wall_s": 100.0},
             {"deck_id": "d2", "setting": "default", "status": "PASS", "wall_s": 100.0},
             {"deck_id": "d1", "setting": "ax", "status": "PASS", "wall_s": 60.0},
             {"deck_id": "d2", "setting": "ax", "status": "PASS", "wall_s": 60.0},
-            {"deck_id": "d1", "setting": "vx", "status": "PASS", "wall_s": 59.5},  # within 2% of ax!
+            {"deck_id": "d1", "setting": "vx", "status": "PASS", "wall_s": 59.5},
             {"deck_id": "d2", "setting": "vx", "status": "PASS", "wall_s": 59.5},
         ]
-        sel_a = p.select_global_config_v02(rows_a, list(anchor), anchor, slots)
-        self.assertEqual(sel_a["setting"], "ax")  # 2% deadband picks lower slot ax over vx
+        self.assertEqual(p.select_global_config_v02(rows_a, known, anchor, slots)["setting"], "ax")
 
-        # < 2 passes -> COVERAGE_ONLY
         sel_low = p.select_global_config_v02([{"deck_id": "d1", "setting": "default", "status": "PASS", "wall_s": 10.0}],
-                                             list(anchor), anchor, slots)
+                                             known, anchor, slots)
         self.assertFalse(sel_low["qualified"])
         self.assertEqual(sel_low["status"], "COVERAGE_ONLY")
 
-    def test_noisy_split_demotes_calib_to_diagnostic_warn_only(self):
-        # Clean n=4 walls (<2% spread), zero steal, but stream_triad_gbs drifted 18% -> MUST BE OK + WARN!
+    def test_noisy_split_strict_ids_steal_and_calib_diag_only(self):
+        # Clean n=4 walls (<2% spread), valid 4 IDs & finite steals, 18% calib drift -> OK + WARN
         res = p.evaluate_block_timing_v02(
             [68.4, 68.9, 68.5, 69.2],
             [34.2, 34.5, 34.3, 34.6],
             steal_pcts=[0.0, 0.0, 0.0, 0.0],
-            calib_probes=[{"stream_triad_gbs": 47.1}, {"stream_triad_gbs": 40.0}],
-            baseline_calib={"stream_triad_gbs": 47.0},
-            boot_ids=["b1", "b1"],
-            instance_ids=["i1", "i1"],
+            calib_probes=[{"stream_triad_gbs": 47.1, "thp": "madvise"}, {"stream_triad_gbs": 40.0, "thp": "madvise"}],
+            baseline_calib={"stream_triad_gbs": 47.0, "thp": "madvise"},
+            boot_ids=["b1"] * 4,
+            instance_ids=["i1"] * 4,
         )
         self.assertEqual(res["timing_status"], "OK")
         self.assertEqual(res["hard_flags"], [])
         self.assertIn("CALIB_DRIFT:stream_triad_gbs", res["diagnostic_warns"])
 
+        # Empty/null boot_ids or NaN steal MUST BE INVALID!
+        inv_boot = p.evaluate_block_timing_v02(
+            [60.0] * 4, [30.0] * 4, steal_pcts=[0.0] * 4, boot_ids=[""] * 4, instance_ids=["i1"] * 4
+        )
+        self.assertEqual(inv_boot["timing_status"], "INVALID")
+        inv_steal = p.evaluate_block_timing_v02(
+            [60.0] * 4, [30.0] * 4, steal_pcts=[0.0, math.nan, 0.0, 0.0], boot_ids=["b1"] * 4, instance_ids=["i1"] * 4
+        )
+        self.assertEqual(inv_steal["timing_status"], "INVALID")
+
         # High wall spread (>8%) -> HARD NOISY
-        noisy = p.evaluate_block_timing_v02([60.0, 60.0, 60.0, 70.0], [30.0, 30.0, 30.0, 30.0])
+        noisy = p.evaluate_block_timing_v02(
+            [60.0, 60.0, 60.0, 70.0], [30.0] * 4, steal_pcts=[0.0] * 4, boot_ids=["b1"] * 4, instance_ids=["i1"] * 4
+        )
         self.assertEqual(noisy["timing_status"], "NOISY")
         self.assertIn("ANCHOR_RANGE_GT_8PCT", noisy["hard_flags"])
 
-    def test_early_stop_confirmations_and_atomic_40_ledger(self):
+    def test_early_stop_confirmations_and_strict_40_atomic_ledger(self):
         self.assertFalse(p.should_confirm_failure("WRONG", 1.0, 0.0))
         self.assertFalse(p.should_confirm_failure("TIMEOUT", 600.0, 0.0))
         self.assertTrue(p.should_confirm_failure("TIMEOUT", 600.0, 1.5))
@@ -90,17 +102,21 @@ class V02ProtocolTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             ledger = Path(tmp) / "budget.json"
-            # 1 Ref (4h = $3.08) + 5 Pair VMs (8h = $4.92 each -> $24.60) = $27.68 <= $40
+            # $100 cap rejected — strictly clamped <= $40!
+            with self.assertRaisesRegex(ValueError, "40.0"):
+                p.reserve_campaign_vm(ledger, campaign_id="v02", vm_run_id="x", hours=4, campaign_cap_usd=100.0)
+
             p.reserve_campaign_vm(ledger, campaign_id="v02", vm_run_id="refs", hours=4)
+            # Duplicate (vm_run_id, attempt) rejected
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                p.reserve_campaign_vm(ledger, campaign_id="v02", vm_run_id="refs", hours=4, attempt="vm-1")
             for i in range(5):
                 r = p.reserve_campaign_vm(ledger, campaign_id="v02", vm_run_id=f"pair-{i}", hours=8)
             self.assertEqual(r["campaign_total_cents"], 2768)
-            # 2 extra 8h retries fit ($27.68 + $9.84 = $37.52 <= $40), 3rd must fail!
             p.reserve_campaign_vm(ledger, campaign_id="v02", vm_run_id="retry-1", hours=8)
             p.reserve_campaign_vm(ledger, campaign_id="v02", vm_run_id="retry-2", hours=8)
             with self.assertRaisesRegex(ValueError, "exceeds cap"):
                 p.reserve_campaign_vm(ledger, campaign_id="v02", vm_run_id="retry-3", hours=8)
-            # Single 24h VM ($12.28) exceeds $10/VM cap
             with self.assertRaisesRegex(ValueError, "per-VM cap"):
                 p.reserve_campaign_vm(Path(tmp) / "b2.json", campaign_id="v02", vm_run_id="big", hours=24)
 
@@ -130,13 +146,11 @@ class V02ProtocolTests(unittest.TestCase):
         md = p.render_v02_scoreboard_markdown(rows, matrix)
         self.assertIn("The same author maintains Zams and oss-spice-bench.", md)
         self.assertIn("Best on 8-vCPU `c8a.2xlarge`", md)
-        # Coverage-first sorting: steady-full (4/4 UNSEEN) MUST appear before fast-partial (2/4 UNSEEN) despite slower speed!
         self.assertLess(md.index("`steady-full`"), md.index("`fast-partial`"))
-        self.assertIn("INSUFFICIENT (<3)", md)  # fast-partial has only 2/4 UNSEEN paired
-        self.assertIn("0.850×", md)  # steady-full earned geomean
-        self.assertIn("LOW_UTIL", md)  # effective_cores == 1.0
+        self.assertIn("INSUFFICIENT (<3)", md)
+        self.assertIn("0.850×", md)
+        self.assertIn("LOW_UTIL", md)
         self.assertIn("TIMEOUT (>4× anchor)", md)
-
 
 
 if __name__ == "__main__":

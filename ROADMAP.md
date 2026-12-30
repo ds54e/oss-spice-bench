@@ -71,6 +71,8 @@ Pure container-boundary refactor adding zero new engines (`host_runner.py` + `si
 
 ### v0.2 — No-handcuffs multi-engine SKY130 scoreboard (`Best on 8-vCPU c8a.2xlarge`)
 
+> **Implementation status**: Core `v0.2` verifier (`verify_v02.py`), protocol/selection/ledger/Page-1 renderer (`v02_protocol.py`), `calib.c` v2, `osb_exec.c`, `host_runner.py`, `aws_run.py` `$40` ledger, and all 6 `K = 4` container adapters are landed and tested; wiring `bench.py`'s legacy `v0.1` runner loop onto the new `v0.2` container runner & deleting `ZAMS_REF_MISMATCH` / `4T` loop is the next step before RFC/freeze.
+
 Defer all IHP work, including a pilot. Compare **5–6 SKY130 engines** (`ngspice-47` anchor + `Xyce 7.10`, `Sansho`, `Ohmic`, `Sumac`, `Zams`) on the identical full **8-vCPU `c8a.2xlarge`** machine (`--cpuset-cpus=0-7`, `MemoryMax=12G`, `SwapTotal == 0`).
 
 - **Single 8-vCPU Main Track**: Drops mandatory `1T` Stage-2 timing (~60–63% Stage-2 wall savings). Admission and timeouts standardize on `ngspice-47 8T klu-1e-4`: `10–600s` -> Timed Core (`T_core = min(3600, max(600, ceil(8 * A_8T)))`, guard `5*(A_8T + T_core)`), `600–1800s` -> `Gate-only` (`openram-1k-sram` at `703s` 8T, `T_gate = min(5400, ceil(4 * A_8T)) = 2,812s`, guard `A_8T + T_gate`, single run, counts in coverage only). Optional `1T == 8T` 0-ULP badge runs only on `<= 60s` decks as an unranked Page-2 diagnostic (never MPI).

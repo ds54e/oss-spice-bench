@@ -1,15 +1,17 @@
-"""v0.1.2 Host-Side Container Runner (zero-trust simulator boundary, hardened).
+"""v0.1.2/v0.2 Host-Side Container Runner (zero-trust simulator boundary, hardened).
 
-Host owns ALL lifecycle & measurement invariants:
+Host owns ALL lifecycle & measurement invariants (audited across 3-party code review):
 - Adapter & Layer-2 MODEL_LICENSES.toml verification (may_run & may_publish required)
 - SwapTotal == 0 assertion before calibration and before every timed block
-- External time.monotonic_ns() stopwatch + /proc/stat steal_pct delta over pinned CPUs
-- Container startup overhead measurement & short-deck bias bound (startup <= 5% of wall_s)
+- External time.monotonic_ns() stopwatch + /proc/stat steal_pct delta over exact parsed cpuset
+- Optional RO-mounted host static osb-exec wrapper using a SEPARATE /work/meta directory
+  (pre-fork O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC FD; fails closed INFRA_INVALID on missing/tampered
+  meta or wall mismatch; ignored on timeout; NEVER silently falls back to outer wall)
 - Explicit thread env caps (OMP/RAYON/OPENBLAS/MKL_NUM_THREADS) to forbid oversubscription
 - Resource isolation: --network=none, --cpuset-cpus, --memory=12g --memory-swap=12g
-- Deferred container removal: inspect real State.OOMKilled + cgroup memory.events/memory.peak/cpu.stat
-  BEFORE `rm -f` in finally (never relies on exit-137 guesswork alone)
-- Safe raw file opening: O_RDONLY | O_NOFOLLOW + regular file + max_raw_bytes cap
+- Deferred container removal: inspect State.OOMKilled + cgroup memory.events/memory.peak/cpu.stat
+  BEFORE `rm -f` in finally
+- Safe raw file opening: O_RDONLY | O_NOFOLLOW | O_NONBLOCK + regular file + max_raw_bytes cap
 - Multi-engine resume key includes pair_id
 - Broken engine isolation: marks failing contestant STALE without blocking others
 - O(E) pairwise AB/BA/BA/AB scheduling against frozen anchor (ngspice-47) ONLY
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 import errno
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -56,8 +59,35 @@ def read_boot_id(path="/proc/sys/kernel/random/boot_id"):
     return val
 
 
-def cpu_ticks(threads, stat_path="/proc/stat"):
-    cpus = {f"cpu{i}" for i in range(threads)}
+def parse_cpuset(spec):
+    """Parse Linux cpuset specification (e.g. '0', '0-7', '4-7', '0,2,4-5') -> set of 'cpuN'."""
+    cpus = set()
+    for part in str(spec).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            lo, hi = int(lo_s), int(hi_s)
+            if lo < 0 or hi < lo:
+                raise ValueError(f"invalid cpuset range: {part!r}")
+            for i in range(lo, hi + 1):
+                cpus.add(f"cpu{i}")
+        else:
+            idx = int(part)
+            if idx < 0:
+                raise ValueError(f"invalid cpu index: {part!r}")
+            cpus.add(f"cpu{idx}")
+    if not cpus:
+        raise ValueError(f"empty cpuset: {spec!r}")
+    return cpus
+
+
+def cpu_ticks(threads_or_cpuset, stat_path="/proc/stat"):
+    if isinstance(threads_or_cpuset, int):
+        cpus = {f"cpu{i}" for i in range(threads_or_cpuset)}
+    else:
+        cpus = parse_cpuset(threads_or_cpuset)
     total = steal = 0
     for line in Path(stat_path).read_text().splitlines():
         parts = line.split()
@@ -77,13 +107,15 @@ def steal_delta_pct(before, after):
 
 
 def open_raw_safely(raw_path, *, max_bytes=DEFAULT_MAX_RAW_BYTES):
-    """Open out.raw with O_NOFOLLOW, verify regular file and size cap, return open binary file."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    """Open out.raw with O_NOFOLLOW|O_NONBLOCK (blocks symlinks & FIFOs), verify regular file & cap."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(str(raw_path), flags)
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise ValueError("out.raw is a symlink (forbidden)") from exc
+        if exc.errno == errno.ENXIO:
+            raise ValueError("out.raw is a FIFO/special file (forbidden)") from exc
         raise
     try:
         st = os.fstat(fd)
@@ -113,7 +145,8 @@ def inspect_container_resources(runtime, cname):
     cpu_s = None
     exit_code = None
     try:
-        p = subprocess.run([runtime, "inspect", cname], capture_output=True, text=True, timeout=15)
+        p = subprocess.run([runtime, "inspect", cname], capture_output=True, text=True,
+                           errors="replace", timeout=15)
         if p.returncode == 0:
             data = json.loads(p.stdout)
             info = data[0] if isinstance(data, list) and data else (data if isinstance(data, dict) else {})
@@ -122,19 +155,23 @@ def inspect_container_resources(runtime, cname):
             if "ExitCode" in st:
                 exit_code = int(st["ExitCode"])
             cg_path = st.get("CgroupPath") or (info.get("HostConfig") or {}).get("CgroupParent")
-            if cg_path and Path(cg_path).is_dir():
-                ev_file = Path(cg_path) / "memory.events"
-                if ev_file.is_file():
-                    for line in ev_file.read_text().splitlines():
-                        parts = line.split()
-                        if len(parts) == 2 and parts[0] == "oom_kill" and int(parts[1]) > 0:
-                            oom_killed = True
-                pk_file = Path(cg_path) / "memory.peak"
-                if pk_file.is_file():
-                    peak_rss_bytes = int(pk_file.read_text().strip())
-                cpu_file = Path(cg_path) / "cpu.stat"
-                if cpu_file.is_file():
-                    cpu_s = parse_cgroup_cpu_stat(cpu_file.read_text())
+            if cg_path:
+                cg = Path(cg_path)
+                if not cg.is_absolute():
+                    cg = Path("/sys/fs/cgroup") / cg_path.lstrip("/")
+                if cg.is_dir():
+                    ev_file = cg / "memory.events"
+                    if ev_file.is_file():
+                        for line in ev_file.read_text().splitlines():
+                            parts = line.split()
+                            if len(parts) == 2 and parts[0] == "oom_kill" and int(parts[1]) > 0:
+                                oom_killed = True
+                    pk_file = cg / "memory.peak"
+                    if pk_file.is_file():
+                        peak_rss_bytes = int(pk_file.read_text().strip())
+                    cpu_file = cg / "cpu.stat"
+                    if cpu_file.is_file():
+                        cpu_s = parse_cgroup_cpu_stat(cpu_file.read_text())
     except Exception:
         pass
     return {
@@ -206,10 +243,11 @@ def load_adapter(adapter_dir, *, image_ref=None, image_digest=None):
 def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=None,
                         threads=1, setting="default", memory_limit=DEFAULT_MEMORY_LIMIT,
                         container_name=None, remove_on_exit=False, cpuset=None,
-                        exec_wrapper_path=None):
+                        exec_wrapper_path=None, meta_dir=None, subcommand=None, scale_m=None):
     if threads not in spec.supports_threads:
         raise ValueError(f"{spec.engine_id} does not support {threads}T (allowed: {spec.supports_threads})")
     cpus = cpuset if cpuset is not None else ("0" if threads == 1 else f"0-{threads - 1}")
+    parse_cpuset(cpus)  # validate syntax early
     t_str = str(threads)
     cmd = [runtime, "run"]
     if remove_on_exit:
@@ -233,16 +271,22 @@ def build_container_cmd(runtime, spec, *, deck_path, out_dir, home_dir, pdk_dir=
     if pdk_dir is not None:
         cmd.extend(["-v", f"{Path(pdk_dir).resolve()}:/pdk:ro"])
     if exec_wrapper_path is not None:
+        mdir = Path(meta_dir).resolve() if meta_dir is not None else Path(out_dir).resolve()
         cmd.extend([
             "-v", f"{Path(exec_wrapper_path).resolve()}:/usr/local/bin/osb-exec:ro",
+            "-v", f"{mdir}:/work/meta",
             "--entrypoint", "/usr/local/bin/osb-exec",
         ])
     cmd.append(spec.image_ref)
     if exec_wrapper_path is not None:
-        cmd.extend(["--meta", "/work/out/.osb_exec.json", "/usr/local/bin/osb-adapter-run"])
+        cmd.extend(["--meta", "/work/meta/exec.json", "/usr/local/bin/osb-adapter-run"])
     cmd.extend(["--deck", "/work/deck.sp", "--raw", "/work/out/out.raw", "--threads", t_str])
     if spec.engine_id != "_canary":
         cmd.extend(["--setting", setting])
+    if subcommand is not None and spec.engine_id == "zams":
+        cmd.extend(["--subcommand", str(subcommand)])
+    if scale_m is not None and spec.engine_id == "xyce":
+        cmd.extend(["--scale-m", str(scale_m)])
     return cmd
 
 
@@ -259,12 +303,17 @@ def measure_container_startup_overhead(runtime, spec, *, repeats=3):
     return statistics.median(samples) if samples else 0.0
 
 
-def classify_container_outcome(rc, timed_out, *, oom_killed=False, stderr="", io_exc=None):
-    """Map container/host outcome to locked v0.1.2 status taxonomy."""
+def classify_container_outcome(rc, timed_out, *, oom_killed=False, io_exc=None, work_dir=None):
+    """Map container/host outcome to locked status taxonomy (host OS errors only for ENOSPC)."""
     if io_exc is not None and getattr(io_exc, "errno", None) == errno.ENOSPC:
         return "INFRA_INVALID", "disk full (ENOSPC)"
-    if "no space left on device" in stderr.lower():
-        return "INFRA_INVALID", "disk full (ENOSPC)"
+    if work_dir is not None and rc not in (0, None):
+        try:
+            sv = os.statvfs(str(work_dir))
+            if sv.f_bavail * sv.f_frsize < 4 * 1024 * 1024:
+                return "INFRA_INVALID", "disk full (<4 MiB free)"
+        except OSError:
+            pass
     if oom_killed or (rc == 137 and not timed_out):
         return "RESOURCE_LIMIT", "cgroup memory limit (OOM kill)"
     if timed_out:
@@ -287,11 +336,28 @@ def resume_key_multi_engine(row):
     )
 
 
+def validate_exec_meta(meta, *, outer_wall_s, rc, max_overhead_s=2.0):
+    """Validate host-owned osb-exec telemetry; fail closed on missing/inconsistent values."""
+    if not isinstance(meta, dict):
+        return False, "missing or invalid osb-exec metadata"
+    ew = meta.get("exec_wall_s")
+    if not isinstance(ew, (int, float)) or not math.isfinite(ew) or ew <= 0:
+        return False, "nonfinite or nonpositive exec_wall_s"
+    if ew > outer_wall_s + 0.05:
+        return False, f"exec_wall_s ({ew:.3f}s) exceeds outer_wall_s ({outer_wall_s:.3f}s)"
+    if (outer_wall_s - ew) > max_overhead_s:
+        return False, f"excessive outer-vs-exec gap ({outer_wall_s - ew:.3f}s > {max_overhead_s:.3f}s)"
+    if meta.get("exit_code") != rc:
+        return False, f"exec exit_code mismatch ({meta.get('exit_code')} != {rc})"
+    return True, None
+
+
 def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout_s=600,
                        pdk_dir=None, runtime="podman", memory_limit=DEFAULT_MEMORY_LIMIT,
                        work_parent=None, read_raw_fn=None, archive_zst_path=None,
                        enforce_swap_zero=True, max_raw_bytes=DEFAULT_MAX_RAW_BYTES,
-                       startup_overhead_s=None, cpuset=None, exec_wrapper_path=None):
+                       startup_overhead_s=None, cpuset=None, exec_wrapper_path=None,
+                       subcommand=None, scale_m=None):
     """Execute one container invocation under host-owned timing, cgroup inspect, and safe raw I/O."""
     if enforce_swap_zero:
         assert_swap_zero()
@@ -300,21 +366,24 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
         base = Path(tmp)
         home_dir = base / "home"
         out_dir = base / "out"
+        meta_dir = base / "meta"
         home_dir.mkdir()
         out_dir.mkdir()
+        meta_dir.mkdir()
+        cpus = cpuset if cpuset is not None else ("0" if threads == 1 else f"0-{threads - 1}")
         slug = re.sub(r"[^a-z0-9]+", "-", spec.engine_id.lower()).strip("-")
         cname = f"osb-{slug}-{time.monotonic_ns()}"
         cmd = build_container_cmd(
             runtime, spec, deck_path=deck_path, out_dir=out_dir, home_dir=home_dir,
             pdk_dir=pdk_dir, threads=threads, setting=setting,
             memory_limit=memory_limit, container_name=cname, remove_on_exit=False,
-            cpuset=cpuset, exec_wrapper_path=exec_wrapper_path,
+            cpuset=cpus, exec_wrapper_path=exec_wrapper_path, meta_dir=meta_dir,
+            subcommand=subcommand, scale_m=scale_m,
         )
 
-        tick_threads = 8 if cpuset == "0-7" else threads
         ticks_before = None
         try:
-            ticks_before = cpu_ticks(tick_threads)
+            ticks_before = cpu_ticks(cpus)
         except Exception:
             pass
 
@@ -326,19 +395,23 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
         inspected = {"oom_killed": False, "peak_rss_bytes": None, "cpu_s": None, "exit_code": None}
         try:
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s)
+                proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout_s)
                 rc = proc.returncode
-                stderr = proc.stderr or ""
+                stderr = (proc.stderr or "")[-65536:]
             except subprocess.TimeoutExpired as exc:
                 timed_out = True
                 rc = -9
-                stderr = (exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
+                raw_err = exc.stderr
+                if isinstance(raw_err, bytes):
+                    stderr = raw_err[-65536:].decode(errors="replace")
+                else:
+                    stderr = (raw_err or "")[-65536:]
                 subprocess.run([runtime, "kill", cname], capture_output=True, timeout=15)
             except OSError as exc:
                 io_exc = exc
                 rc = -1
                 stderr = str(exc)
-            wall_s = (time.monotonic_ns() - t0) / 1e9
+            outer_wall_s = (time.monotonic_ns() - t0) / 1e9
             inspected = inspect_container_resources(runtime, cname)
         finally:
             remove_container_best_effort(runtime, cname)
@@ -346,14 +419,40 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
         steal_pct = None
         if ticks_before is not None:
             try:
-                steal_pct = steal_delta_pct(ticks_before, cpu_ticks(tick_threads))
+                steal_pct = steal_delta_pct(ticks_before, cpu_ticks(cpus))
             except Exception:
                 pass
 
+        # Read & strictly validate osb-exec metadata (NEVER trust on timeout; NEVER silently fallback)
+        exec_meta = None
+        meta_err = None
+        if exec_wrapper_path is not None and not timed_out:
+            meta_path = meta_dir / "exec.json"
+            try:
+                with open_raw_safely(meta_path, max_bytes=65536) as mf:
+                    exec_meta = json.loads(mf.read().decode("utf-8"))
+            except Exception as exc:
+                meta_err = f"osb-exec meta read failed: {exc}"
+
         oom_killed = bool(inspected.get("oom_killed"))
+        if exec_meta and isinstance(exec_meta.get("cgroup_oom_kill"), int) and exec_meta["cgroup_oom_kill"] > 0:
+            oom_killed = True
+
         status, reason = classify_container_outcome(
-            rc, timed_out, oom_killed=oom_killed, stderr=stderr, io_exc=io_exc
+            rc, timed_out, oom_killed=oom_killed, io_exc=io_exc, work_dir=base
         )
+
+        wall_s = outer_wall_s
+        if exec_wrapper_path is not None and not timed_out and status != "RESOURCE_LIMIT":
+            max_ov = max(2.0, 3.0 * (startup_overhead_s or 0.5))
+            ok_meta, v_err = (False, meta_err) if meta_err else validate_exec_meta(
+                exec_meta, outer_wall_s=outer_wall_s, rc=rc, max_overhead_s=max_ov
+            )
+            if ok_meta:
+                wall_s = float(exec_meta["exec_wall_s"])
+            elif status is None:
+                status, reason = "INFRA_INVALID", v_err
+
         plot = None
         raw_path = out_dir / "out.raw"
         if status is None:
@@ -368,7 +467,7 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                 if read_raw_fn is not None:
                     plot = read_raw_fn(raw_path)
             except OSError as exc:
-                status, reason = classify_container_outcome(rc, False, io_exc=exc)
+                status, reason = classify_container_outcome(rc, False, io_exc=exc, work_dir=base)
                 if status is None:
                     status, reason = "WRONG", str(exc)
             except Exception as exc:
@@ -377,18 +476,6 @@ def run_container_once(spec, deck_path, *, threads=1, setting="default", timeout
                 if raw_path.is_symlink() or raw_path.exists():
                     raw_path.unlink()
 
-        exec_meta = None
-        meta_path = out_dir / ".osb_exec.json"
-        if exec_wrapper_path is not None and meta_path.exists():
-            try:
-                with open_raw_safely(meta_path, max_bytes=65536) as mf:
-                    exec_meta = json.loads(mf.read().decode())
-            except Exception:
-                exec_meta = None
-
-        outer_wall_s = wall_s
-        if exec_meta and isinstance(exec_meta.get("exec_wall_s"), (int, float)) and exec_meta["exec_wall_s"] > 0:
-            wall_s = float(exec_meta["exec_wall_s"])
         cpu_s = inspected.get("cpu_s")
         if cpu_s is None and exec_meta and isinstance(exec_meta.get("cpu_s"), (int, float)):
             cpu_s = float(exec_meta["cpu_s"])
@@ -473,8 +560,8 @@ def pairwise_anchor_schedule(deck_id, deck_sha256, contestants, repeats=4, *, ru
     return plans
 
 
-def render_multi_engine_markdown(rows, stale_engines=None):
-    """Render direct `engine vs ngspice-47` ratios ONLY; explicitly forbids transitive rankings."""
+def render_multi_engine_markdown(rows, stale_engines=None, *, expected_repeats=4):
+    """Render direct `engine vs ngspice-47` ratios ONLY; requires complete PASS + OK timing blocks."""
     lines = [
         "# Multi-Engine Paired Scoreboard (v0.1.2+ O(E) Anchor-Paired)",
         "",
@@ -493,6 +580,7 @@ def render_multi_engine_markdown(rows, stale_engines=None):
         k = (r["deck_id"], r["threads"], r["pair_id"])
         by_pair.setdefault(k, []).append(r)
 
+    req_reps = list(range(1, expected_repeats + 1))
     lines += [
         "",
         "|Deck|Threads|Contestant|Anchor Status|Contestant Status|ngspice-47 / Contestant|",
@@ -512,10 +600,16 @@ def render_multi_engine_markdown(rows, stale_engines=None):
         gb = [r for r in grp if r["engine_id"] == cont]
         sa = "PASS" if all(r["status"] == "PASS" for r in ga) else next(r["status"] for r in ga if r["status"] != "PASS")
         sb = "PASS" if all(r["status"] == "PASS" for r in gb) else next(r["status"] for r in gb if r["status"] != "PASS")
+        complete = (sorted(r["repeat"] for r in ga) == req_reps and sorted(r["repeat"] for r in gb) == req_reps)
+        timing_ok = all(r.get("timing_status", "OK") == "OK" for r in grp)
         ratio = "—"
-        if sa == sb == "PASS":
+        if sa == sb == "PASS" and complete and timing_ok:
             wa = statistics.median(r["wall_s"] for r in ga)
             wb = statistics.median(r["wall_s"] for r in gb)
             ratio = f"{wa / wb:.3f}×"
+        elif sa == sb == "PASS" and not timing_ok:
+            ratio = "NOISY"
+        elif sa == sb == "PASS" and not complete:
+            ratio = "INCOMPLETE"
         lines.append(f"|{deck_id}|{threads}T|{cont}|{sa}|{sb}|{ratio}|")
     return "\n".join(lines) + "\n"

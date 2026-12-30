@@ -82,7 +82,10 @@ def user_data(args, attempt, completed=(), selections=(), cache_url=None):
     if cache_url:
         restore = f"install -m 600 /dev/null /mnt/osb/cache-url\nprintf '%s' {shlex.quote(cache_url)} > /mnt/osb/cache-url\n"
         resume.extend(["--cache-url-file", "/work/cache-url"])
-    tag = getattr(args, "manifest_tag", None) or "manifest-freeze-v0.1"
+    tag = getattr(args, "manifest_tag", None)
+    if not tag and Path("manifest.json").is_file():
+        tag = json.loads(Path("manifest.json").read_bytes()).get("manifest_tag")
+    tag = tag or "manifest-freeze-v0.1"
     checkout = f"""git clone --depth 1 --branch {shlex.quote(tag)} {shlex.quote(args.repo)} /opt/osb
 cd /opt/osb
 test "$(git rev-parse HEAD)" = "$(git rev-parse {shlex.quote(f'refs/tags/{tag}^{{commit}}')})"
@@ -129,6 +132,9 @@ docker run --rm --cgroupns=host -v /sys/fs/cgroup/osb:/delegated:rw -v /opt/pdk:
 def launch_request(args, body):
     tags = [{"Key": "Project", "Value": getattr(args, "project_tag", PROJECT)},
             {"Key": "RunId", "Value": args.run_id}]
+    pair_tag = getattr(args, "pair_tag", None)
+    if pair_tag:
+        tags.append({"Key": "Pair", "Value": pair_tag})
     req = dict(ImageId=args.ami, InstanceType=getattr(args, "instance_type", INSTANCE), MaxCount=1, MinCount=1,
                InstanceInitiatedShutdownBehavior="terminate",
                MetadataOptions={"HttpTokens": "required", "HttpEndpoint": "enabled",
@@ -167,10 +173,12 @@ def retry(*cmd, tries=6):
             time.sleep(10)
 
 
-def project_instances(project):
-    tag = "Name=tag:Project,Values="+project
-    records = retry("ec2", "describe-instances", "--filters", tag,
-                    "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down")
+def project_instances(project, *, pair_tag=None):
+    filters = ["Name=tag:Project,Values="+project,
+               "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down"]
+    if pair_tag:
+        filters.append("Name=tag:Pair,Values="+pair_tag)
+    records = retry("ec2", "describe-instances", "--filters", *filters)
     return [i["InstanceId"] for r in records["Reservations"] for i in r["Instances"]]
 
 
@@ -220,6 +228,9 @@ def preflight(args):
         manifest = json.loads(Path("manifest.json").read_bytes())
         if fetch.validate_manifest(manifest) != "FROZEN_READY":
             raise ValueError("cannot launch an unfrozen benchmark")
+        req_tag = getattr(args, "manifest_tag", None)
+        if req_tag and req_tag != manifest["manifest_tag"]:
+            raise ValueError(f"--manifest-tag {req_tag!r} does not match manifest.json {manifest['manifest_tag']!r}")
         if getattr(args, "transport", "s3") == "ssh":
             if not args.ssh_key.is_file():
                 raise ValueError("missing SSH identity file")
@@ -356,7 +367,7 @@ def ssh_campaign(args, instance, archive, script):
 
 
 def bundle_build_inputs(archive, files=BUILD_FILES, dirs=BUILD_DIRS):
-    """Create a reproducible tar.gz bundle rejecting symlinks and recursively adding BUILD_DIRS."""
+    """Create a reproducible tar.gz bundle rejecting symlinks and requiring all BUILD_DIRS."""
     with tarfile.open(archive, "w:gz") as bundle:
         for name in files:
             p = Path(name)
@@ -365,8 +376,6 @@ def bundle_build_inputs(archive, files=BUILD_FILES, dirs=BUILD_DIRS):
             bundle.add(name, recursive=False)
         for dname in dirs:
             dp = Path(dname)
-            if not dp.exists():
-                continue
             if not dp.is_dir() or dp.is_symlink():
                 raise ValueError("expected regular build directory: "+dname)
             for child in sorted(dp.rglob("*")):
@@ -377,7 +386,8 @@ def bundle_build_inputs(archive, files=BUILD_FILES, dirs=BUILD_DIRS):
 
 
 def execute_ssh(args):
-    if project_instances(args.project_tag):
+    pair_tag = getattr(args, "pair_tag", None)
+    if project_instances(args.project_tag, pair_tag=pair_tag):
         raise RuntimeError("existing benchmark instances")
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if any(args.out_dir.iterdir()):
@@ -387,6 +397,7 @@ def execute_ssh(args):
             args.campaign_ledger,
             campaign_id=getattr(args, "campaign_id", None) or args.project_tag,
             vm_run_id=args.run_id,
+            attempt="vm-1",
             hours=watchdog_hours(args),
             vm_cap_usd=getattr(args, "vm_cap_usd", v02_protocol.DEFAULT_VM_CAP_USD),
             campaign_cap_usd=getattr(args, "campaign_cap_usd", CAMPAIGN_HARD_CAP),
@@ -429,6 +440,16 @@ def execute(args):
         check_budget(args.max_budget_usd, hours=hours, previous_cents=previous_cents)
         group = "rerun-" if rerun else "vm-"
         label = group+str(attempt)
+        if getattr(args, "campaign_ledger", None):
+            v02_protocol.reserve_campaign_vm(
+                args.campaign_ledger,
+                campaign_id=getattr(args, "campaign_id", None) or project,
+                vm_run_id=args.run_id,
+                attempt=label,
+                hours=hours,
+                vm_cap_usd=getattr(args, "vm_cap_usd", v02_protocol.DEFAULT_VM_CAP_USD),
+                campaign_cap_usd=getattr(args, "campaign_cap_usd", CAMPAIGN_HARD_CAP),
+            )
         completed = sorted({Path(k).stem for k in keys if re.search(
             rf"/{group}\d+/[\w-]+-[18](?:-default|-global_qualified)?\.done$", k)})
         selections = sorted({Path(k).stem[7:] for k in keys if "/config-" in k and k.endswith(".done")})
@@ -472,6 +493,7 @@ def main():
         p.add_argument("--"+name, default="REQUIRED-"+name)
     p.add_argument("--max-budget-usd", type=float, default=25.0)
     p.add_argument("--manifest-tag", default=None, help="override manifest freeze tag for git clone checkout")
+    p.add_argument("--pair-tag", default=None, help="optional per-pair EC2 tag for parallel Pair-VM isolation")
     p.add_argument("--campaign-ledger", type=Path, default=None, help="atomic cross-run_id campaign reservation ledger JSON")
     p.add_argument("--campaign-id", default=None, help="campaign identifier in --campaign-ledger")
     p.add_argument("--vm-cap-usd", type=float, default=v02_protocol.DEFAULT_VM_CAP_USD)

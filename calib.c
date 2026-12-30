@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 
 #define MIB (1024u * 1024u)
@@ -38,6 +39,9 @@ static void *allocate_aligned(size_t bytes) {
         perror("posix_memalign");
         exit(EXIT_FAILURE);
     }
+#ifdef MADV_HUGEPAGE
+    (void)madvise(p, sz, MADV_HUGEPAGE);
+#endif
     return p;
 }
 

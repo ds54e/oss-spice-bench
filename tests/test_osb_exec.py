@@ -39,6 +39,15 @@ class OsbExecTests(unittest.TestCase):
             self.assertEqual(p2.returncode, 137)
             self.assertEqual(json.loads(meta2.read_text())["exit_code"], 137)
 
+            # Pre-planted file MUST be rejected (O_CREAT|O_EXCL|O_NOFOLLOW) with exit 126
+            planted = Path(tmp) / "planted.json"
+            planted.write_text('{"exec_wall_s": 0.0001}\n')
+            p3 = subprocess.run(
+                [str(exe), "--meta", str(planted), "true"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p3.returncode, 126)
+
 
 if __name__ == "__main__":
     unittest.main()

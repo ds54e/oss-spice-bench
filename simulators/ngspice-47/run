@@ -1,28 +1,31 @@
 #!/usr/bin/env python3
-"""v0.2 ngspice-47 container adapter (K=4 official settings, os.execvp signal preservation)."""
+"""v0.2 ngspice-47 container adapter (strict K=4 allowlist, os.execvp signal preservation)."""
 # SPDX-License-Identifier: Apache-2.0
 import argparse
 import os
 from pathlib import Path
-import re
+
+ALLOWED_SETTINGS = {
+    "default": ("klu", None, "1e-3"),
+    "klu-1e-3": ("klu", None, "1e-3"),
+    "klu-1e-4": ("klu", None, "1e-4"),
+    "klu-1e-5": ("klu", None, "1e-5"),
+    "klu-gear-1e-4": ("klu", "gear", "1e-4"),
+    "sparse-1e-3": ("sparse", None, "1e-3"),
+    "sparse-1e-4": ("sparse", None, "1e-4"),
+    "sparse-1e-5": ("sparse", None, "1e-5"),
+    "ref-a": ("klu", "trap", "3e-5"),
+    "ref-b": ("klu", "gear", "3e-5"),
+}
 
 
 def parse_setting(setting, default_solver="klu"):
     s = (setting or "default").strip().lower()
-    solver = default_solver
-    method = None
-    reltol = None
-    if s.startswith("sparse"):
+    if s not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported ngspice setting {setting!r}; allowed: {sorted(ALLOWED_SETTINGS)}")
+    solver, method, reltol = ALLOWED_SETTINGS[s]
+    if s == "default" and default_solver == "sparse":
         solver = "sparse"
-    elif s.startswith("klu"):
-        solver = "klu"
-    if "gear" in s:
-        method = "gear"
-    elif "trap" in s:
-        method = "trap"
-    m = re.search(r"([0-9]+(?:\.[0-9]+)?e-[0-9]+)", s)
-    if m:
-        reltol = m.group(1)
     return solver, method, reltol
 
 

@@ -1,36 +1,79 @@
 #!/usr/bin/env python3
-"""v0.2 Xyce 7.10.0 SKY130 container adapter (supports K=4 reltol & MPI -np 1/4/8 via os.execvp)."""
+"""v0.2 Xyce 7.10.0 SKY130 container adapter (audited across 3-party code review).
+
+Fixes applied:
+- Joins SPICE '+' continuation lines before rewriting .save/.temp/.opt* cards
+- Removes '-r' (which overrides .PRINT and dumps all nodes!) and emits analysis-specific
+  '.print <tran|dc|ac|op> format=raw file=<raw> <vectors>'
+- Tokenizes ALL .opt/.option/.options cards to enforce zero double-scaling on 'scale='
+- Appends injected cards even when .end is absent
+- Strict --setting allowlist (fails closed exit 2 on unknown/typo settings)
+- Sets OMP/OPENBLAS/MKL/RAYON_NUM_THREADS=1 to forbid oversubscription under serial or MPI
+- Uses os.execvp() so POSIX signal exits (137/139) are preserved
+"""
 # SPDX-License-Identifier: Apache-2.0
 import argparse
 import os
 from pathlib import Path
 import re
 
+ALLOWED_SETTINGS = {
+    "default": (None, None, 1),
+    "default-np1": (None, None, 1),
+    "reltol-1e-4": ("1e-4", None, 1),
+    "reltol-1e-4-np1": ("1e-4", None, 1),
+    "reltol-1e-4-np4": ("1e-4", None, 4),
+    "reltol-1e-4-np8": ("1e-4", None, 8),
+    "reltol-1e-5": ("1e-5", None, 1),
+    "reltol-3e-4": ("3e-4", None, 1),
+    "gear-1e-4": ("1e-4", "gear", 1),
+}
+
 
 def parse_xyce_setting(setting):
-    s = (setting or "default").strip().lower()
-    reltol = None
-    method = None
-    np_ranks = 1
-    m_rel = re.search(r"([0-9]+(?:\.[0-9]+)?e-[0-9]+)", s)
-    if m_rel:
-        reltol = m_rel.group(1)
-    if "gear" in s or "bdf" in s:
-        method = "gear"
-    elif "trap" in s:
-        method = "trap"
-    m_np = re.search(r"np(\d+)", s)
-    if m_np:
-        np_ranks = int(m_np.group(1))
-    return reltol, method, np_ranks
+    key = (setting or "default").strip().lower()
+    if key not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported Xyce setting {setting!r}; allowed: {sorted(ALLOWED_SETTINGS)}")
+    return ALLOWED_SETTINGS[key]
 
 
-def adapt_deck_for_xyce(text, *, reltol=None, method=None, scale_m=None):
-    """Minimal mechanical syntax translation: .temp -> .options device temp=, .save -> .print."""
+def _join_continuations(text):
+    out = []
+    for raw in text.splitlines():
+        if raw.lstrip().startswith("+") and out:
+            out[-1] = out[-1] + " " + raw.lstrip()[1:].strip()
+        else:
+            out.append(raw)
+    return out
+
+
+def _detect_analysis(lines):
+    for line in lines:
+        s = line.strip().lower()
+        if s.startswith(".tran"):
+            return "tran"
+        if s.startswith(".dc"):
+            return "dc"
+        if s.startswith(".ac"):
+            return "ac"
+        if s.startswith(".op"):
+            return "op"
+    return "tran"
+
+
+def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, method=None, scale_m=None):
+    """Minimal mechanical syntax translation preserving requested analysis & output vectors."""
+    joined = _join_continuations(text)
+    analysis = _detect_analysis(joined)
     out = []
     save_vecs = []
     seen_scale = False
-    for line in text.splitlines():
+    has_print = False
+    op_dc_source = None
+
+    for line in joined:
+        stripped = line.strip()
+        low = stripped.lower()
         m_temp = re.match(r"(?i)^\s*\.temp\s+(\S+)\s*$", line)
         if m_temp:
             out.append(f".options device temp={m_temp.group(1)}")
@@ -39,16 +82,40 @@ def adapt_deck_for_xyce(text, *, reltol=None, method=None, scale_m=None):
         if m_save:
             save_vecs.extend(m_save.group(1).split())
             continue
-        m_opt_scale = re.match(r"(?i)^\s*\.opt(?:ion|ions)?\s+scale\s*=\s*(\S+)\s*$", line)
-        if m_opt_scale:
-            if scale_m is not None:
-                raise SystemExit("double scaling forbidden: deck contains .option scale while scale_m is set")
-            seen_scale = True
-            out.append(f".options parser scale={m_opt_scale.group(1)}")
+        if re.match(r"(?i)^\s*\.print\b", line):
+            has_print = True
+        if analysis == "op" and re.match(r"(?i)^\s*v\w+\s+\S+\s+\S+\s+([0-9eE.+_-]+)", stripped):
+            if op_dc_source is None:
+                toks = stripped.split()
+                op_dc_source = (toks[0], toks[3])
+        if re.match(r"(?i)^\s*\.op\s*$", line) and analysis == "op":
+            # Xyce .op does not write SPICE3 raw plots; convert single-point .op to degenerate 1-pt .dc
+            continue
+        if re.match(r"(?i)^\s*\.opt(?:ion|ions)?\b", line):
+            tokens = stripped.split()
+            kept = [tokens[0]]
+            for tok in tokens[1:]:
+                m_sc = re.match(r"(?i)^scale\s*=\s*(\S+)$", tok)
+                if m_sc:
+                    if scale_m is not None:
+                        raise SystemExit("double scaling forbidden: deck contains .option scale while scale_m is set")
+                    seen_scale = True
+                    out.append(f".options parser scale={m_sc.group(1)}")
+                else:
+                    kept.append(tok)
+            if len(kept) > 1:
+                out.append(" ".join(kept))
             continue
         out.append(line)
 
     inject = []
+    if analysis == "op" and op_dc_source is not None:
+        src_name, src_val = op_dc_source
+        inject.append(f".dc {src_name} {src_val} {src_val} 1")
+        print_kind = "dc"
+    else:
+        print_kind = analysis
+
     if scale_m is not None and not seen_scale:
         inject.append(f".options parser scale={scale_m}")
     timeint = []
@@ -58,14 +125,19 @@ def adapt_deck_for_xyce(text, *, reltol=None, method=None, scale_m=None):
         timeint.append(f"method={method}")
     if timeint:
         inject.append(".options timeint " + " ".join(timeint))
-    if save_vecs:
-        inject.append(".print tran format=raw " + " ".join(save_vecs))
+    if save_vecs and not has_print:
+        inject.append(f".print {print_kind} format=raw file={raw_path} " + " ".join(save_vecs))
 
     if inject:
+        inserted = False
         for idx in range(len(out) - 1, -1, -1):
             if out[idx].strip().lower() == ".end":
                 out[idx:idx] = inject
+                inserted = True
                 break
+        if not inserted:
+            out.extend(inject)
+            out.append(".end")
     return "\n".join(out) + "\n"
 
 
@@ -84,14 +156,18 @@ def main():
 
     home = Path(os.environ.get("HOME", "/work/home"))
     adapted = home / "xyce_deck.sp"
-    adapted.write_text(adapt_deck_for_xyce(args.deck.read_text(), reltol=reltol, method=method, scale_m=args.scale_m))
+    adapted.write_text(adapt_deck_for_xyce(
+        args.deck.read_text(), raw_path=str(args.raw), reltol=reltol, method=method, scale_m=args.scale_m
+    ))
 
-    # Forbid BLAS/OpenMP oversubscription under both serial and MPI Xyce
+    # Forbid BLAS/OpenMP/Rayon oversubscription under both serial and MPI Xyce
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     os.environ["MKL_NUM_THREADS"] = "1"
+    os.environ["RAYON_NUM_THREADS"] = "1"
 
-    xyce_argv = ["Xyce", "-hspice-ext", "all", "-r", str(args.raw), str(adapted)]
+    # NOTE: Do NOT pass '-r' — Xyce '-r' overrides .PRINT and dumps EVERY circuit node!
+    xyce_argv = ["Xyce", "-hspice-ext", "all", str(adapted)]
     if np_ranks > 1:
         os.execvp("mpirun", ["mpirun", "--allow-run-as-root", "--bind-to", "core", "-np", str(np_ranks), *xyce_argv])
     os.execvp("Xyce", xyce_argv)

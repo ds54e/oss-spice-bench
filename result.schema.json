@@ -262,17 +262,16 @@
     "calib_before": {
       "type": "object",
       "properties": {
-        "pointer_chase_ns": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "stream_triad_gbs": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "quick": {
-          "const": false
-        }
+        "calib_version": { "type": "integer", "minimum": 1 },
+        "pointer_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+        "l3_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+        "dram_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+        "stream_triad_gbs": { "type": "number", "exclusiveMinimum": 0 },
+        "thp": { "type": "string" },
+        "l3_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "dram_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "triad_samples_gbs": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "quick": { "const": false }
       },
       "required": [
         "pointer_chase_ns",
@@ -284,17 +283,16 @@
     "calib_after": {
       "type": "object",
       "properties": {
-        "pointer_chase_ns": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "stream_triad_gbs": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "quick": {
-          "const": false
-        }
+        "calib_version": { "type": "integer", "minimum": 1 },
+        "pointer_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+        "l3_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+        "dram_chase_ns": { "type": "number", "exclusiveMinimum": 0 },
+        "stream_triad_gbs": { "type": "number", "exclusiveMinimum": 0 },
+        "thp": { "type": "string" },
+        "l3_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "dram_samples_ns": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "triad_samples_gbs": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "quick": { "const": false }
       },
       "required": [
         "pointer_chase_ns",
@@ -302,6 +300,12 @@
         "quick"
       ],
       "additionalProperties": false
+    },
+    "timing_status": {
+      "anyOf": [
+        { "enum": ["OK", "NOISY", "INVALID"] },
+        { "type": "null" }
+      ]
     },
     "accuracy": {
       "type": "object"

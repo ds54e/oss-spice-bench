@@ -1,23 +1,28 @@
-"""v0.2 Hardened Verification Engine (referee for no-handcuffs multi-engine scoring).
+"""v0.2 Hardened Verification Engine (audited across 3-party code review).
 
-Implements all 4-party locked A-R3..A-R5 upgrades:
+Implements all 4-party locked A-R3..A-R5 upgrades + all P0/P1 code review fixes:
 - Union accepted-timestamp piecewise-linear evaluation (kills 2000-pt fixed grid loophole)
 - Exact time-weighted L2 integral RMSE + union-knot peak + observed max_dt
+- Exact zero-crossing split for ∫|I_ref(t)|dt in supply charge conservation
 - Hardened Analog (2.5 mV / 0.25% RMSE, 10 mV / 1.0% peak)
 - Signed time-weighted Supply Charge Conservation (per-window + full-span <= max(2%, 1 uA * T_win))
-- Hardened Switching (sample-point rail accuracy <= max(20 mV, 2% VDD) + inter-crossing rail reach)
-- Hardened Oscillator (<= 0.1% / 1,000 ppm freq, <= 1.0% amp, <= 0.5 pp duty, period spread <= 0.5 pp)
+- Hardened Switching (sample-point rail <= max(20 mV, 2% VDD) + inter-crossing rail reach)
+- Hardened Oscillator (always >=10 discard + 20 settled cycles, <= 0.1% freq, <= 1.0% amp,
+  <= 0.5 pp duty, absolute+relative period spread <= 0.5%, cycle-aligned supply charge!)
 - Step-0 High-Z Charge-Hold Canary (1 pF @ 1.8 V, 1 ms open-circuit, droop <= 3 mV -> <= 1e-12 S/node)
-- Step-0 DC central finite-difference dI/dV oracle (bypasses ngspice-47 .ac KNOWN_REF_BUG)
-- Engine-neutral multi-engine reference cross-check (deletes ZAMS_REF_MISMATCH)
+- Step-0 Signed DC central finite-difference dI/dV oracle gating candidate .ac Re(Y(1 kHz))
+- Engine-neutral multi-engine reference cross-check (strictly {"xyce", "ohmic"} voters only;
+  Zams never votes; returns MULTI_ENGINE_VERIFIED / INCONCLUSIVE / SINGLE_ENGINE_REF / DISPUTED_REF)
 """
 # SPDX-License-Identifier: Apache-2.0
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from itertools import pairwise
 import math
 import statistics
 
 import verify as v1
+
+INDEPENDENT_REF_VOTERS = ("xyce", "ohmic")
 
 ACCURACY_GATES_V02 = {
     "ref_agreement_fraction": 0.20,
@@ -43,6 +48,7 @@ ACCURACY_GATES_V02 = {
         rail_v=0.020,
         rail_vdd_fraction=0.02,
         inter_crossing_rail_fraction=0.10,
+        inter_crossing_rail_v=0.050,
     ),
     "oscillator": dict(
         discard_cycles=10,
@@ -98,35 +104,62 @@ def piecewise_linear_integral(u, y):
     return math.fsum(0.5 * (u[i + 1] - u[i]) * (y[i] + y[i + 1]) for i in range(len(u) - 1))
 
 
+def piecewise_linear_abs_integral(u, y):
+    """Exact ∫|y(t)|dt for piecewise-linear y(t), splitting at exact zero crossings."""
+    total = 0.0
+    for i in range(len(u) - 1):
+        dt = u[i + 1] - u[i]
+        y0, y1 = y[i], y[i + 1]
+        if (y0 >= 0.0 and y1 >= 0.0) or (y0 <= 0.0 and y1 <= 0.0):
+            total += 0.5 * dt * (abs(y0) + abs(y1))
+        else:
+            # Sign change inside [u_i, u_{i+1}]: exact area of two triangles = 0.5*dt*(y0^2+y1^2)/(|y0|+|y1|)
+            denom = abs(y0) + abs(y1)
+            total += 0.5 * dt * (y0 * y0 + y1 * y1) / denom if denom > 0 else 0.0
+    return total
+
+
 def score_supply_charge(ref, actual, supply_vectors, fraction=1.0, *, start_s=0.0, end_s=None,
-                        windows=None):
-    """Signed time-weighted charge conservation over full span AND equal sub-windows."""
+                        windows=None, ref_span=None, act_span=None):
+    """Signed time-weighted charge conservation over full span AND equal sub-windows.
+
+    If ref_span=(r0, r1) and act_span=(a0, a1) are given (e.g. phase-shifted oscillator settled cycles),
+    integrates each waveform over its own aligned cycle window and compares total charge & sub-windows.
+    """
     g = ACCURACY_GATES_V02["supply_charge"]
     n_win = g["windows"] if windows is None else windows
     t_ref = v1._times(ref)
     t_act = v1._times(actual)
-    end_s = t_ref[-1] if end_s is None else end_s
-    v1._check(end_s > start_s and n_win >= 1, "invalid charge span")
+    r0, r1 = ref_span if ref_span is not None else (start_s, t_ref[-1] if end_s is None else end_s)
+    a0, a1 = act_span if act_span is not None else (r0, r1)
+    v1._check(r1 > r0 and a1 > a0 and n_win >= 1, "invalid charge span")
 
-    span = end_s - start_s
-    bounds = [(start_s, end_s)]
+    r_dur = r1 - r0
+    a_dur = a1 - a0
+    r_bounds = [(r0, r1)]
+    a_bounds = [(a0, a1)]
     if n_win > 1:
-        step = span / n_win
-        bounds.extend((start_s + i * step, start_s + (i + 1) * step) for i in range(n_win))
+        r_step = r_dur / n_win
+        a_step = a_dur / n_win
+        r_bounds.extend((r0 + i * r_step, r0 + (i + 1) * r_step) for i in range(n_win))
+        a_bounds.extend((a0 + i * a_step, a0 + (i + 1) * a_step) for i in range(n_win))
 
     metrics = {}
     for name in supply_vectors:
         v1._check(name in ref and name in actual, f"missing supply vector {name}")
         worst_err = 0.0
         worst_pct = 0.0
-        for w0, w1 in bounds:
-            u = union_timestamps(t_ref, t_act, start_s=w0, end_s=w1)
-            ia = v1.interpolate(t_ref, ref[name], u)
-            ib = v1.interpolate(t_act, actual[name], u)
-            dq = abs(piecewise_linear_integral(u, [x - y for x, y in zip(ib, ia)]))
-            q_ref = piecewise_linear_integral(u, [abs(x) for x in ia])
-            limit = fraction * max(g["charge_relative"] * q_ref, g["current_floor_a"] * (w1 - w0))
-            v1._check(v1._within(dq, limit), f"{name} supply charge [{w0:.3e},{w1:.3e}]")
+        for (rw0, rw1), (aw0, aw1) in zip(r_bounds, a_bounds):
+            ur = union_timestamps(t_ref, t_ref, start_s=rw0, end_s=rw1)
+            ua = union_timestamps(t_act, t_act, start_s=aw0, end_s=aw1)
+            ir = v1.interpolate(t_ref, ref[name], ur)
+            ia = v1.interpolate(t_act, actual[name], ua)
+            q_ref_signed = piecewise_linear_integral(ur, ir)
+            q_act_signed = piecewise_linear_integral(ua, ia)
+            dq = abs(q_act_signed - q_ref_signed)
+            q_ref_abs = piecewise_linear_abs_integral(ur, ir)
+            limit = fraction * max(g["charge_relative"] * q_ref_abs, g["current_floor_a"] * (rw1 - rw0))
+            v1._check(v1._within(dq, limit), f"{name} supply charge [{rw0:.3e},{rw1:.3e}]")
             pct = 100.0 * dq / limit if limit > 0 else 0.0
             if pct >= worst_pct:
                 worst_pct = pct
@@ -188,6 +221,13 @@ def score_analog_v02(ref, actual, vectors, fraction, *, start_s=0.0, dc=False, c
     return metrics
 
 
+def _segment_extremum(t, y, t0, t1, *, want_high):
+    lo, hi = bisect_right(t, t0), bisect_left(t, t1)
+    v0, v1_val = v1.interpolate(t, y, (t0, t1))
+    vals = [v0, *y[lo:hi], v1_val]
+    return max(vals) if want_high else min(vals)
+
+
 @v1._scorer
 def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s, vdd=1.8,
                         codes=(), supply_vectors=(), windows=None):
@@ -195,6 +235,7 @@ def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s,
     g = ACCURACY_GATES_V02["switching"]
     edge_lim = fraction * max(g["edge_s"], g["edge_clock_fraction"] * tclk_s)
     rail_lim = fraction * max(g["rail_v"], g["rail_vdd_fraction"] * vdd)
+    inter_lim = fraction * max(g["inter_crossing_rail_v"], g["inter_crossing_rail_fraction"] * vdd)
     max_dt = observed_max_dt(actual)
     metrics = {}
 
@@ -224,12 +265,28 @@ def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s,
         edge_err = max((abs(x - y) for (_, x), (_, y) in zip(edges_ref, edges_act)), default=0.0)
         v1._check(v1._within(edge_err, edge_lim), name + " edge timing")
 
+        # Hardened v0.2: inter-crossing rail reach (catches damped/runt lobes between consecutive crossings)
+        inter_err = 0.0
+        for idx in range(len(edges_ref) - 1):
+            d_i, rt0 = edges_ref[idx]
+            _, rt1 = edges_ref[idx + 1]
+            _, at0 = edges_act[idx]
+            _, at1 = edges_act[idx + 1]
+            want_high = (d_i == 1)
+            r_ext = _segment_extremum(ref["time"], ref[name], rt0, rt1, want_high=want_high)
+            a_ext = _segment_extremum(actual["time"], actual[name], at0, at1, want_high=want_high)
+            shortfall = (r_ext - a_ext) if want_high else (a_ext - r_ext)
+            if shortfall > inter_err:
+                inter_err = shortfall
+            v1._check(v1._within(max(0.0, shortfall), inter_lim), name + " inter-crossing rail reach")
+
         metrics[name] = {
             "edges": len(edges_ref),
             "edge_error_s": edge_err,
             "edge_pct_of_gate": 100.0 * edge_err / edge_lim if edge_lim > 0 else 0.0,
             "rail_error_v": rail_err,
             "rail_pct_of_gate": 100.0 * rail_err / rail_lim if rail_lim > 0 else 0.0,
+            "inter_crossing_shortfall_v": inter_err,
             "observed_max_dt_s": max_dt,
         }
     if supply_vectors:
@@ -239,24 +296,47 @@ def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s,
     return metrics
 
 
+def _exact_rms_amplitude(t, y, start, end):
+    """Exact time-weighted piecewise-linear sinusoid-equivalent peak-to-peak amplitude."""
+    dur = end - start
+    v1._check(dur > 0, "invalid oscillation duration")
+    lo, hi = bisect_right(t, start), bisect_left(t, end)
+    first, last = v1.interpolate(t, y, (start, end))
+    times = [start, *t[lo:hi], end]
+    values = [first, *y[lo:hi], last]
+    mean = piecewise_linear_integral(times, values) / dur
+    sq_int = 0.0
+    for i in range(len(times) - 1):
+        dt = times[i + 1] - times[i]
+        d0 = values[i] - mean
+        d1 = values[i + 1] - mean
+        sq_int += (dt / 3.0) * (d0 * d0 + d0 * d1 + d1 * d1)
+    var = sq_int / dur
+    v1._check(var > 0 and math.isfinite(var), "invalid oscillation variance")
+    return 2.0 * math.sqrt(2.0) * math.sqrt(var)
+
+
 def _cycles_v02(plot, name, vdd, settle):
     t, y = plot["time"], plot[name]
     g = ACCURACY_GATES_V02["oscillator"]
     edges = v1.crossings(t, y, vdd / 2.0)
     rises = [x for d, x in edges if d == 1]
-    rises = rises[g["discard_cycles"]:] if settle is None else [x for x in rises if x >= settle]
+    # Always discard at least discard_cycles AND respect settle_time_s if provided
+    rises_after_discard = rises[g["discard_cycles"]:]
+    if settle is not None:
+        rises_after_discard = [x for x in rises_after_discard if x >= settle]
     n = g["measure_cycles"]
-    v1._check(len(rises) >= n + 1, "insufficient settled cycles")
-    start, end = rises[0], rises[n]
+    v1._check(len(rises_after_discard) >= n + 1, "insufficient settled cycles")
+    start, end = rises_after_discard[0], rises_after_discard[n]
     falls = [x for d, x in edges if d == -1 and start < x < end]
     v1._check(len(falls) == n, "missing falling edges")
-    periods = [rises[i + 1] - rises[i] for i in range(n)]
+    periods = [rises_after_discard[i + 1] - rises_after_discard[i] for i in range(n)]
     mean_p = statistics.fmean(periods)
     v1._check(mean_p > 0, "invalid period")
     spread_pct = 100.0 * (max(periods) - min(periods)) / mean_p
-    amplitude = v1._rms_amplitude(t, y, start, end)
-    high = math.fsum(f - r for f, r in zip(falls, rises))
-    return n / (end - start), amplitude, 100.0 * high / (end - start), spread_pct
+    amplitude = _exact_rms_amplitude(t, y, start, end)
+    high = math.fsum(f - r for f, r in zip(falls, rises_after_discard))
+    return n / (end - start), amplitude, 100.0 * high / (end - start), spread_pct, (start, end)
 
 
 @v1._scorer
@@ -265,9 +345,12 @@ def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time
     g = ACCURACY_GATES_V02["oscillator"]
     max_dt = observed_max_dt(actual)
     metrics = {}
+    first_spans = None
     for name in vectors:
-        f, a, d, sp = _cycles_v02(ref, name, vdd, settle_time_s)
-        f2, a2, d2, sp2 = _cycles_v02(actual, name, vdd, settle_time_s)
+        f, a, d, sp, ref_span = _cycles_v02(ref, name, vdd, settle_time_s)
+        f2, a2, d2, sp2, act_span = _cycles_v02(actual, name, vdd, settle_time_s)
+        if first_spans is None:
+            first_spans = (ref_span, act_span)
         f_lim = fraction * f * g["frequency_relative"]
         a_lim = fraction * a * g["amplitude_relative"]
         d_lim = fraction * g["duty_percentage_points"]
@@ -275,7 +358,9 @@ def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time
         v1._check(a > 0 and v1._within(abs(f2 - f), f_lim), name + " frequency")
         v1._check(v1._within(abs(a2 - a), a_lim), name + " amplitude")
         v1._check(v1._within(abs(d2 - d), d_lim), name + " duty")
-        v1._check(v1._within(abs(sp2 - sp), sp_lim), name + " period spread")
+        # Both absolute settled-period stability AND delta vs ref
+        v1._check(v1._within(sp2, g["period_spread_pp"]), name + " unstable period spread")
+        v1._check(v1._within(abs(sp2 - sp), sp_lim), name + " period spread delta")
         metrics[name] = dict(
             frequency_hz=f2,
             amplitude_v=a2,
@@ -286,9 +371,11 @@ def score_oscillator_v02(ref, actual, vectors, fraction, *, vdd=1.8, settle_time
             duty_pct_of_gate=100.0 * abs(d2 - d) / d_lim if d_lim > 0 else 0.0,
             observed_max_dt_s=max_dt,
         )
-    if supply_vectors:
+    if supply_vectors and first_spans is not None:
+        # Phase-aligned cycle-window supply charge check so phase-shifted oscillators never false-fail
         metrics["_supply"] = score_supply_charge(
-            ref, actual, supply_vectors, fraction=fraction, start_s=0.0, end_s=ref["time"][-1], windows=windows
+            ref, actual, supply_vectors, fraction=fraction,
+            ref_span=first_spans[0], act_span=first_spans[1], windows=windows,
         )
     return metrics
 
@@ -334,29 +421,36 @@ def evaluate_highz_canary(plot):
 
 
 def evaluate_resistor_fd_oracle(i_plus_1m, i_minus_1m, i_plus_05m, i_minus_05m,
-                                cand_i_plus_05m, cand_i_minus_05m,
+                                cand_ac_re_y_1khz,
                                 *, h_coarse=1e-3, h_fine=5e-4, conv_rel=0.001, gate_rel=0.005):
-    """Engine-neutral DC central finite-difference dI/dV oracle for nonlinear resistors."""
-    g_coarse = abs(i_plus_1m - i_minus_1m) / (2.0 * h_coarse)
-    g_fine = abs(i_plus_05m - i_minus_05m) / (2.0 * h_fine)
-    if not (math.isfinite(g_coarse) and math.isfinite(g_fine) and g_fine > 0):
-        return {"status": "DISPUTED_REF", "reason": "nonpositive or nonfinite oracle dI/dV"}
-    if abs(g_coarse - g_fine) / g_fine > conv_rel:
+    """Signed DC central finite-difference dI/dV oracle gating candidate .ac Re(Y(1 kHz)).
+
+    Uses signed conductance (never abs() which hides sign inversions) and checks step-halving
+    convergence (<= 0.1%) before gating candidate's small-signal AC conductance within <= 0.5%.
+    """
+    g_coarse = (i_plus_1m - i_minus_1m) / (2.0 * h_coarse)
+    g_fine = (i_plus_05m - i_minus_05m) / (2.0 * h_fine)
+    if not (math.isfinite(g_coarse) and math.isfinite(g_fine) and g_fine != 0.0):
+        return {"status": "DISPUTED_REF", "reason": "zero or nonfinite oracle dI/dV"}
+    if abs(g_coarse - g_fine) / abs(g_fine) > conv_rel:
         return {"status": "DISPUTED_REF", "reason": "FD oracle failed 0.1% step-halving convergence"}
-    g_cand = abs(cand_i_plus_05m - cand_i_minus_05m) / (2.0 * h_fine)
-    rel_err = abs(g_cand - g_fine) / g_fine
-    ok = math.isfinite(rel_err) and v1._within(rel_err, gate_rel)
+    if not math.isfinite(cand_ac_re_y_1khz):
+        return {"status": "FAIL", "g_oracle_s": g_fine, "g_cand_s": cand_ac_re_y_1khz,
+                "rel_error": math.inf, "reason": "nonfinite candidate AC Re(Y)"}
+    # Signed relative error: catches both magnitude mismatch AND sign inversion
+    rel_err = abs(cand_ac_re_y_1khz - g_fine) / abs(g_fine)
+    ok = v1._within(rel_err, gate_rel)
     return {
         "status": "PASS" if ok else "FAIL",
         "g_oracle_s": g_fine,
-        "g_cand_s": g_cand,
+        "g_cand_s": cand_ac_re_y_1khz,
         "rel_error": rel_err,
-        "reason": None if ok else f"dI/dV mismatch ({rel_err*100:.3f}% > {gate_rel*100:.2f}%)",
+        "reason": None if ok else f"signed AC Re(Y) vs DC dI/dV mismatch ({rel_err*100:.3f}% > {gate_rel*100:.2f}%)",
     }
 
 
 def check_reference_v02(domain, ref_a, ref_b, *, independent_refs=None, **options):
-    """Engine-neutral v0.2 reference check (deletes ZAMS_REF_MISMATCH; adds Xyce+Ohmic cross-check)."""
+    """Engine-neutral v0.2 reference check (deletes ZAMS_REF_MISMATCH; strictly Xyce+Ohmic voters)."""
     if not ref_a or not ref_b:
         return dict(status="UNAVAILABLE", reason="reference unavailable", agreement=None, cross_check="UNAVAILABLE")
     score = SCORERS_V02[domain]
@@ -364,20 +458,28 @@ def check_reference_v02(domain, ref_a, ref_b, *, independent_refs=None, **option
     if agreement["status"] != "PASS":
         return dict(status="DISPUTED_REF", reason="ref-a and ref-b disagreed", agreement=agreement, cross_check="SKIPPED")
 
-    ind = [p for p in (independent_refs or {}).values() if p]
-    if len(ind) < 2:
+    # Strictly allow ONLY xyce and ohmic to vote (Zams NEVER votes)
+    voters = independent_refs or {}
+    p_xyce = voters.get("xyce")
+    p_ohmic = voters.get("ohmic")
+    if not p_xyce or not p_ohmic:
         return dict(status="VALID", reason=None, agreement=agreement, cross_check="SINGLE_ENGINE_REF")
 
-    # Mark DISPUTED_REF ONLY if BOTH independent engines agree within 0.5x gate AND both miss ref-a by > 1x gate.
-    p1, p2 = ind[0], ind[1]
-    ind_agree = score(p1, p2, fraction=0.5, **options)["status"] == "PASS"
-    p1_miss = score(ref_a, p1, fraction=1.0, **options)["status"] != "PASS"
-    p2_miss = score(ref_a, p2, fraction=1.0, **options)["status"] != "PASS"
-    if ind_agree and p1_miss and p2_miss:
+    ind_agree = score(p_xyce, p_ohmic, fraction=0.5, **options)["status"] == "PASS"
+    xyce_miss = score(ref_a, p_xyce, fraction=1.0, **options)["status"] != "PASS"
+    ohmic_miss = score(ref_a, p_ohmic, fraction=1.0, **options)["status"] != "PASS"
+    if ind_agree and xyce_miss and ohmic_miss:
         return dict(
             status="DISPUTED_REF",
-            reason="two independent reference engines agreed within 0.5x gate and both rejected ngspice ref-a",
+            reason="xyce and ohmic agreed within 0.5x gate and both rejected ngspice ref-a",
             agreement=agreement,
             cross_check="INDEPENDENT_DISPUTE",
+        )
+    if xyce_miss or ohmic_miss:
+        return dict(
+            status="VALID",
+            reason="at least one independent engine differed from ref-a without mutual agreement",
+            agreement=agreement,
+            cross_check="INCONCLUSIVE",
         )
     return dict(status="VALID", reason=None, agreement=agreement, cross_check="MULTI_ENGINE_VERIFIED")
