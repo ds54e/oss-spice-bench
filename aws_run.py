@@ -39,7 +39,9 @@ def watchdog_hours(args):
     if getattr(args, "hours", None) is not None:
         return validate_hours(args.hours)
     if getattr(args, "ngspice_only_preflight", False):
-        return 4 if getattr(args, "preflight_refs", False) else 2
+        if getattr(args, "protocol", "v0.1") == "v0.2" or getattr(args, "preflight_refs", False):
+            return 4
+        return 2
     return 12 if getattr(args, "transport", "s3") == "ssh" else DEFAULT_S3_HOURS
 
 
@@ -298,6 +300,8 @@ def preflight(args):
             if not args.ngspice_only_preflight:
                 verify_public_freeze_tag(args.repo, manifest["manifest_tag"], (*BUILD_FILES, *BUILD_DIRS))
             return
+        if getattr(args, "ref_state", None):
+            raise ValueError("--ref-state requires --transport ssh")
         if not fetch.https(args.repo) or args.profile.startswith("REQUIRED"):
             raise ValueError("provide --repo and --profile")
         verify_public_freeze_tag(args.repo, manifest["manifest_tag"], (*BUILD_FILES, *BUILD_DIRS))
@@ -358,8 +362,8 @@ def objects(args):
                                 "--prefix", f"runs/{args.run_id}/").get("Contents", [])]
 
 
-def presign(uri):
-    url = subprocess.check_output(["aws", "s3", "presign", uri, "--expires-in", "3600"],
+def presign(uri, *, expires_in=3600):
+    url = subprocess.check_output(["aws", "s3", "presign", uri, "--expires-in", str(expires_in)],
                                   text=True, timeout=120).strip()
     if not fetch.https(url):
         raise ValueError("expected HTTPS presigned URL")
@@ -385,11 +389,12 @@ def resume_cache(args, label, keys):
     if not available:
         return None
     bucket = f"s3://{args.s3_bucket}/"
-    urls = {name: presign(bucket+key) for name, key in available.items()}
+    ttl = 7200 if protocol == "v0.2" else 3600
+    urls = {name: presign(bucket+key, expires_in=ttl) for name, key in available.items()}
     index = bucket+prefix+label+"/resume-index.json"
     subprocess.run(["aws", "s3", "cp", "-", index, "--only-show-errors"],
                    input=json.dumps(urls), text=True, check=True, timeout=120)
-    return presign(index)
+    return presign(index, expires_in=ttl)
 
 
 def wait_for_ssh(instance, options):

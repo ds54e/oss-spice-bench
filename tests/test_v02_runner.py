@@ -28,8 +28,29 @@ import verify_v02 as v2
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _match_subschema(row, sub):
+    for k, cond in (sub.get("properties") or {}).items():
+        if k not in row:
+            return False
+        v = row[k]
+        if "const" in cond and v != cond["const"]:
+            return False
+        if "enum" in cond and v not in cond["enum"]:
+            return False
+        if "not" in cond and "const" in cond["not"] and v == cond["not"]["const"]:
+            return False
+        if "minimum" in cond and not (isinstance(v, (int, float)) and v >= cond["minimum"]):
+            return False
+    return True
+
+
 def _validate_row_against_schema(row, schema):
-    """Strict validator covering required, additionalProperties=false, enums, patterns, and allOf."""
+    """Strict validator covering required, additionalProperties=false, enums, patterns, and ALL allOf if/then rules."""
+    try:
+        import jsonschema  # type: ignore
+        jsonschema.validate(instance=row, schema=schema)
+    except ImportError:
+        pass
     props = schema["properties"]
     missing = set(schema["required"]) - set(row.keys())
     if missing:
@@ -44,14 +65,32 @@ def _validate_row_against_schema(row, schema):
             raise AssertionError(f"{k}={val!r} not in enum {spec['enum']}")
         if "pattern" in spec and isinstance(val, str) and not re.fullmatch(spec["pattern"], val):
             raise AssertionError(f"{k}={val!r} fails pattern {spec['pattern']}")
-    if row["status"] == "PASS":
-        if not (isinstance(row["wall_s"], (int, float)) and row["wall_s"] > 0):
-            raise AssertionError(f"PASS row has invalid wall_s={row['wall_s']!r}")
-    if row.get("schema_version") == "bench.result/2" and row.get("stage") == 2 and row.get("repeat", 0) >= 1:
-        if row.get("timing_status") not in ("OK", "NOISY", "INVALID"):
-            raise AssertionError(f"scored Stage-2 v2 row missing valid timing_status: {row.get('timing_status')!r}")
-    if row.get("simulator") == "ngspice" and "source_sha256" not in row:
-        raise AssertionError("ngspice row missing source_sha256")
+    for branch in schema.get("allOf", []):
+        if "if" in branch and _match_subschema(row, branch["if"]):
+            then = branch.get("then") or {}
+            for req_k in then.get("required", []):
+                if req_k not in row:
+                    raise AssertionError(f"allOf required key {req_k!r} missing")
+            for tk, tspec in (then.get("properties") or {}).items():
+                if tk not in row:
+                    continue
+                tv = row[tk]
+                if "const" in tspec and tv != tspec["const"]:
+                    raise AssertionError(f"allOf {tk}={tv!r} != {tspec['const']!r}")
+                if "enum" in tspec and tv not in tspec["enum"]:
+                    raise AssertionError(f"allOf {tk}={tv!r} not in {tspec['enum']}")
+                if tspec.get("type") == "string":
+                    if not isinstance(tv, str):
+                        raise AssertionError(f"allOf {tk}={tv!r} is not string")
+                    if "pattern" in tspec and not re.fullmatch(tspec["pattern"], tv):
+                        raise AssertionError(f"allOf {tk}={tv!r} fails pattern {tspec['pattern']}")
+                    if "minLength" in tspec and len(tv) < tspec["minLength"]:
+                        raise AssertionError(f"allOf {tk}={tv!r} shorter than minLength")
+                if tspec.get("type") == "number":
+                    if not isinstance(tv, (int, float)) or isinstance(tv, bool):
+                        raise AssertionError(f"allOf {tk}={tv!r} is not number")
+                    if "exclusiveMinimum" in tspec and not (tv > tspec["exclusiveMinimum"]):
+                        raise AssertionError(f"allOf {tk}={tv!r} <= {tspec['exclusiveMinimum']}")
 
 
 def _sine_plot(offset=0.0, stop=1.0):
@@ -93,6 +132,12 @@ class V02RunnerIntegrationTests(unittest.TestCase):
         m["accuracy_gates"] = dict(v2.ACCURACY_GATES_V02)
         for i, d in enumerate(m["cohorts"]["cohort_b_unseen"]):
             d["id"] = f"v02-unseen-{i}"
+            d["repository"] = f"https://github.com/v02org{i}/unseen-repo-{i}"
+            d["commit"] = f"{i:040x}"
+            d["source"] = f"pex/u{i}.spice"
+            d["url"] = f"https://raw.githubusercontent.com/v02org{i}/unseen-repo-{i}/{i:040x}/pex/u{i}.spice"
+            d["sha256"] = f"{i + 1:064x}"
+            d["extra_includes"] = []
         for d in m["cohorts"]["cohort_a_known"] + m["cohorts"]["cohort_b_unseen"]:
             d["domain"] = "analog"
             d["supply_sources"] = ["i(vdd)"]
@@ -307,16 +352,24 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             # v0.2 manifest validates strictly under protocol="v0.2" & protocol="auto"
             self.assertEqual(fetch.validate_manifest(m, protocol="v0.2"), "FROZEN_READY")
             self.assertEqual(fetch.validate_manifest(m, protocol="auto"), "FROZEN_READY")
-            # Rejects v0.1 published deck reused in v0.2 UNSEEN!
+            # Rejects v0.1 published deck reused in v0.2 UNSEEN by ID, SHA-256, OR repo (even if renamed)!
             m_bad_unseen = json.loads(json.dumps(m))
             m_bad_unseen["cohorts"]["cohort_b_unseen"][0]["id"] = "openram-1k-sram"
             with self.assertRaisesRegex(ValueError, "v0.1 published"):
                 fetch.validate_manifest(m_bad_unseen, protocol="v0.2")
-            # Rejects missing supply_sources on transient v0.2 deck!
+            m_bad_sha = json.loads(json.dumps(m))
+            m_bad_sha["cohorts"]["cohort_b_unseen"][0]["sha256"] = next(iter(fetch.V01_PUBLISHED_DECK_SHAS))
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                fetch.validate_manifest(m_bad_sha, protocol="v0.2")
+            # Rejects missing or non-canonical #branch supply_sources on transient v0.2 deck!
             m_bad_sup = json.loads(json.dumps(m))
             del m_bad_sup["cohorts"]["cohort_a_known"][0]["supply_sources"]
             with self.assertRaisesRegex(ValueError, "supply_sources"):
                 fetch.validate_manifest(m_bad_sup, protocol="v0.2")
+            m_bad_br = json.loads(json.dumps(m))
+            m_bad_br["cohorts"]["cohort_a_known"][0]["supply_sources"] = ["vdd#branch"]
+            with self.assertRaisesRegex(ValueError, "canonical i"):
+                fetch.validate_manifest(m_bad_br, protocol="v0.2")
 
             mf = p / "manifest_v02.json"
             mf.write_text(json.dumps(m))
@@ -415,11 +468,29 @@ class V02RunnerIntegrationTests(unittest.TestCase):
                 m, inputs_dir=root, output_dir=out_pair, run_id="fd-disp", instance_id="i-fd", boot_id="b-fd",
                 exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
                 specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "xyce": ["default-np1"]},
-                ref_only=True, run_container_fn=bad_fd_run,
+                ref_state_path=ref_gz, ref_only=True, run_container_fn=bad_fd_run,
             )
             r_fd.run()
+            # Even after importing shared ref_state (where k0 was TIMED_CORE), Pair VM FD dispute stays DISPUTED/INELIGIBLE!
             self.assertIn(k0, r_fd.disputed_decks)
+            self.assertEqual(r_fd.admissions[k0], "INELIGIBLE")
             self.assertNotIn(("xyce", "default-np1", k0), r_fd.step0_quarantined)
+
+            # Unresolved image digest MUST fail closed for real scored runs!
+            unres_spec = {
+                "ngspice-47": hr.AdapterSpec(
+                    engine_id="ngspice-47", adapter_version="v0.2", license_engine="BSD-3-Clause",
+                    model_backend="test", supports_threads=(8,), supports_pdks=("sky130A",),
+                    directory=root, image_ref="osb-ngspice-47:missing", image_digest=None,
+                )
+            }
+            with patch("host_runner.resolve_image_digest", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "immutable image digest"):
+                    v2r.V02Runner(
+                        m, inputs_dir=root, output_dir=out_pair, run_id="unres", instance_id="i-u", boot_id="b-u",
+                        exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                        specs=unres_spec, run_container_fn=None,
+                    )
 
     def test_resume_preserves_flaky_and_purges_partial_interrupted_block(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -493,6 +564,42 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             self.assertEqual(v2r.render_v02_report_from_rows(disk_rows, disk_state), (r2.out / "report.md").read_text())
             self.assertIn("FLAKY", (r2.out / "report.md").read_text())
             self.assertIn("PASS (1.00×)", (r2.out / "report.md").read_text())
+
+            # 3-VM S3 resume simulation: stale vm-1 orphaned partial rows merged alongside completed vm-2 block!
+            orphan = dict(k1_meas[0], pair_id="orphan-vm1-pair", timing_status="INVALID",
+                          instance={"id": "i-vm1", "type": "c8a.2xlarge", "boot_id": "b-vm1", "baseline": None})
+            (r2.out / "s2-orphan-vm1.json").write_text(json.dumps(orphan) + "\n")
+            rep_3vm = v2r.render_v02_report_from_rows([*disk_rows, orphan], disk_state)
+            self.assertIn("PASS (1.00×)", rep_3vm)
+            self.assertNotIn("INCOMPLETE", rep_3vm)
+
+            # Missing explicit --ref-state MUST raise FileNotFoundError (never silently skip!)
+            r_miss = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="miss-ref", instance_id="i-m", boot_id="b-m",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs=specs, slots_by_engine={"ngspice-47": ["klu-1e-4"], "zams": ["default"]},
+                ref_state_path=Path(tmp) / "does_not_exist.json.gz", run_container_fn=run_fn,
+            )
+            with self.assertRaises(FileNotFoundError):
+                r_miss.run()
+
+            # Failed v0.2 preflight MUST raise nonzero!
+            def smoke_run(spec, deck_path, **kw):
+                txt = Path(deck_path).read_text()
+                title = txt.splitlines()[0].strip()
+                if "High-Z Charge-Hold Canary" in txt or title.startswith("parity") or ".dc " in txt or ".op\n" in txt or ".ac " in txt:
+                    return {"status": None, "reason": None, "wall_s": 0.1, "exit_code": 0, "timed_out": False, "steal_pct": 0.0}, _step0_plot(txt)
+                return {"status": None, "reason": None, "wall_s": 2.0, "outer_wall_s": 2.1, "cpu_s": 4.0, "effective_cores": 2.0, "peak_rss_bytes": 50 * 1024 * 1024, "steal_pct": 0.0, "exit_code": 0, "timed_out": False}, _sine_plot()
+
+            r_pf = v2r.V02Runner(
+                m, inputs_dir=root, output_dir=out, run_id="pf-fail", instance_id="i-pf", boot_id="b-pf",
+                exec_wrapper_path=wrapper, verify_inputs=False, enforce_swap_zero=False,
+                specs={"ngspice-47": specs["ngspice-47"]}, slots_by_engine={"ngspice-47": ["klu-1e-4"]},
+                preflight_mode=True, run_container_fn=smoke_run,
+            )
+            with self.assertRaisesRegex(RuntimeError, "preflight failed"):
+                r_pf.run()
+            self.assertFalse(json.loads((r_pf.out / "preflight_ngspice.json").read_text())["ok"])
 
 
 if __name__ == "__main__":

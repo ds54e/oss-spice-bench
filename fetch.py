@@ -33,6 +33,22 @@ V01_PUBLISHED_DECK_IDS = frozenset({
     "jku-cdac-12b-pex", "jku-adc-bridge", "embelon-opamp-pex",
     "openram-1k-sram", "tt09-tdc-rc-pex", "caravel-ring-osc",
 })
+V01_PUBLISHED_DECK_SHAS = frozenset({
+    "32718d51cb61c9a342616d3a0dd0262a7629ca2250429c10069e14571e839787",
+    "bfc3f5134af5af1d8bebe524203358b183af57943fc678e7a934c1a04380cc4e",
+    "7d8c144d81d72728f1e37aa5b8bc2a2964c9144c9c7a96caabc60a4e1ae7fd16",
+    "b9f28703cbf83dec696fecc4be95a5fc804d33853893ddb3246d0c3a245b089a",
+    "a0375ba77815f818d7375578834db4232c1ceccd6256fbe3a82d84ef271b6ad7",
+    "446143e8b6248937c8c42db9fb561c3a6312a48a8363b42b9a736c00be4e2a99",
+})
+V01_PUBLISHED_DECK_REPOS = frozenset({
+    "iic-jku/sky130_sar-adc1",
+    "iic-jku/sky130_adc_202311",
+    "embelon/sky130_opamp",
+    "vlsida/sky130_sram_macros",
+    "13hihi31/tt09-analog-tdc",
+    "efabless/caravel_mpw-one",
+})
 
 
 def detect_protocol(m):
@@ -202,7 +218,11 @@ def validate_manifest(m, *, protocol="v0.1"):
     if protocol == "v0.2":
         require(isinstance(a, list) and isinstance(b, list) and len(a) >= 2 and len(b) >= 3, "v0.2 cohort sizes")
         require(not any(d["id"] in V01_PUBLISHED_DECK_IDS for d in b),
-                "v0.2 UNSEEN cannot reuse v0.1 published decks")
+                "v0.2 UNSEEN cannot reuse v0.1 published deck IDs")
+        require(not any((d.get("sha256") or "").lower() in V01_PUBLISHED_DECK_SHAS for d in b),
+                "v0.2 UNSEEN cannot reuse v0.1 published deck SHA-256 digests")
+        require(cohort_repositories(b).isdisjoint(V01_PUBLISHED_DECK_REPOS),
+                "v0.2 UNSEEN cannot reuse v0.1 published repositories")
     else:
         require(isinstance(a, list) and isinstance(b, list) and len(b) >= len(a) >= 3, "cohort balance")
     require(isinstance(m["rejected_candidates"], list) and
@@ -238,10 +258,11 @@ def validate_manifest(m, *, protocol="v0.1"):
             validate_recipe(d)
             if protocol == "v0.2" and d["recipe"]["analysis"] == "sim":
                 svs = list(d.get("supply_sources") or ()) + list(d["recipe"].get("supply_vectors") or ())
+                # Require canonical i(<source>) syntax so it matches verify.read_raw() normalized keys!
                 require(bool(svs) and all(
-                    isinstance(v, str) and re.fullmatch(r"i\([a-z0-9_.:#-]+\)|[a-z0-9_.:#-]+#branch", v)
+                    isinstance(v, str) and re.fullmatch(r"i\([a-z0-9_.:-]+\)", v)
                     for v in svs
-                ), f"{d['id']}: v0.2 transient deck requires valid supply_sources/supply_vectors")
+                ), f"{d['id']}: v0.2 transient deck requires canonical i(<source>) supply_sources")
     if m["frozen"]:
         require(not pending, "incomplete freeze: "+", ".join(pending))
         dockerfile = Path(__file__).with_name("Dockerfile").read_text()

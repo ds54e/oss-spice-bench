@@ -1572,6 +1572,10 @@ def main():
         except v02_runner.V02InfraError as exc:
             print(f"v0.2 persistent infrastructure failure ({exc}).")
             raise SystemExit(3)
+        except RuntimeError as exc:
+            if args.ngspice_only_preflight:
+                raise SystemExit(str(exc))
+            raise
         return
 
     runner = Runner(args, m)

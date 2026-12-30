@@ -55,13 +55,16 @@ class V02InfraError(RuntimeError):
 
 
 def _supply_vectors(deck):
-    """Read supply vectors from top-level supply_sources OR recipe.supply_vectors."""
+    """Read supply vectors from top-level supply_sources OR recipe.supply_vectors (canonical i(...) form)."""
     top = deck.get("supply_sources") or ()
     rec = deck.get("recipe", {}).get("supply_vectors") or ()
     seen = []
     for v in (*top, *rec):
-        if v not in seen:
-            seen.append(v)
+        s = str(v).strip().lower()
+        if s.endswith("#branch"):
+            s = f"i({s[:-7]})"
+        if s and s not in seen:
+            seen.append(s)
     return seen
 
 
@@ -199,6 +202,8 @@ def _strict_paired_ratio(meas_cont, all_rows, deck_id):
     """Verify strict 4x ABBA pair integrity before computing anchor/contestant speedup ratio."""
     if len(meas_cont) != 4:
         return None, "INVALID"
+    if len({r.get("setting") for r in meas_cont}) != 1:
+        return None, "INVALID"
     pair_ids = {r.get("pair_id") for r in meas_cont}
     if len(pair_ids) != 1 or not next(iter(pair_ids)):
         return None, "INVALID"
@@ -245,6 +250,11 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
     slots_by_engine = state.get("slots_by_engine") or {}
     deck_tmax_s = state.get("deck_tmax_s") or {}
     page2_tmax = state.get("page2_tmax_diag") or []
+    comp_blocks = {}
+    for k, v in (state.get("completed_blocks") or {}).items():
+        if isinstance(k, str) and k.count("|") >= 2:
+            dk, ek, ak = k.rsplit("|", 2)
+            comp_blocks[(dk, ek, int(ak))] = v
 
     decks_meta = {}
     for r in rows:
@@ -280,11 +290,17 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                 per_deck_status[d][eng] = "DISPUTED_REF"
                 continue
             tmax_d = deck_tmax_s.get(d)
-            # Check Stage-2 rows for adopted slot (prefer highest attempt)
-            s2_eng = [r for r in rows if r["deck_id"] == d and r["engine_id"] == eng and r["stage"] == 2]
+            # Check Stage-2 rows strictly for the adopted slot (never mix settings like np1 + np8!)
+            s2_eng = [
+                r for r in rows
+                if r["deck_id"] == d and r["engine_id"] == eng and r["stage"] == 2 and r.get("setting") == adopted
+            ]
             if s2_eng:
                 max_att = max(r.get("attempt", 1) for r in s2_eng)
                 att_rows = [r for r in s2_eng if r.get("attempt", 1) == max_att]
+                comp_info = comp_blocks.get((d, eng, max_att))
+                if comp_info and comp_info.get("pair_id"):
+                    att_rows = [r for r in att_rows if r.get("pair_id") == comp_info["pair_id"]]
                 meas = [r for r in att_rows if r["repeat"] > 0]
                 if meas:
                     if all(r["status"] == "PASS" for r in meas) and len(meas) == 4 and {r["repeat"] for r in meas} == {1, 2, 3, 4}:
@@ -469,6 +485,8 @@ class V02Runner:
             img_digest = spec.image_digest
             if img_digest is None and run_container_fn is None:
                 img_digest = hr.resolve_image_digest(runtime, spec.image_ref)
+                if not img_digest and not allow_unwrapped_dev:
+                    raise RuntimeError(f"failed to resolve immutable image digest for {eng}: {spec.image_ref}")
             self.specs[eng] = hr.AdapterSpec(
                 engine_id=spec.engine_id, adapter_version=spec.adapter_version,
                 license_engine=spec.license_engine, model_backend=spec.model_backend,
@@ -551,6 +569,9 @@ class V02Runner:
         self.anchor_walls_8t.update(blob.get("anchor_walls_8t") or {})
         self.disputed_decks.update(blob.get("disputed_decks") or [])
         self.fd_oracle_disputed.update(blob.get("fd_oracle_disputed") or [])
+        # Never allow imported admissions to resurrect a deck marked DISPUTED_REF on this VM!
+        for did in self.disputed_decks:
+            self.admissions[did] = "INELIGIBLE"
         for did, ref_entry in (blob.get("refs") or {}).items():
             self.refs[did] = (_decode_plot(ref_entry["plot_a"]), ref_entry["info"])
         return True
@@ -615,6 +636,11 @@ class V02Runner:
             r = json.loads(path.read_bytes())
             if r.get("run_id") != self.run_id or r.get("manifest_sha256") != self.manifest_sha256:
                 raise ValueError(f"stale row in resume dir: {path.name}")
+            # 3-VM S3 resume protection: drop orphaned partial Stage-2 rows superseded by a completed_blocks pair_id!
+            if r.get("stage") == 2 and r.get("engine_id") != ANCHOR_ENGINE and r.get("role") == "global_qualified":
+                comp = self.completed_blocks.get((r["deck_id"], r["engine_id"], r.get("attempt", 1)))
+                if comp and comp.get("pair_id") and r.get("pair_id") != comp["pair_id"]:
+                    continue
             self.rows.append(r)
             rk = hr.resume_key_multi_engine(r) + (r.get("attempt", 1), r.get("role"))
             self.done_keys[rk] = r
@@ -910,7 +936,9 @@ class V02Runner:
 
     def run_references_and_admission(self, decks):
         """Stage-0 ngspice ref-a/ref-b + independent xyce/ohmic cross-check + 8T admission (with --ref-state reuse)."""
-        if self.ref_state_path and self.ref_state_path.is_file():
+        if self.ref_state_path is not None:
+            if not self.ref_state_path.is_file():
+                raise FileNotFoundError(f"missing --ref-state file: {self.ref_state_path}")
             self._load_ref_state(self.ref_state_path)
             self._save_ref_state()
             return
@@ -1158,7 +1186,19 @@ class V02Runner:
                     if rk_ug2 in self.done_keys:
                         ug_row = self.done_keys[rk_ug2]
                     elif rk_ug1 in self.done_keys:
-                        ug_row = self.done_keys[rk_ug1]
+                        ug1 = self.done_keys[rk_ug1]
+                        if proto.should_confirm_failure(ug1["status"], ug1.get("wall_s"), ug1.get("steal_pct") or 0.0):
+                            self.guard(t_s)
+                            res2, st2, rsn2, acc2, st_at2 = self._run_and_score_once(d, eng, chosen, timeout_s=t_s)
+                            final_st = "FLAKY" if st2 == "PASS" else st2
+                            final_rsn = f"non-deterministic: {ug1['status']} then PASS" if st2 == "PASS" else rsn2
+                            ug_row = self._emit_row(
+                                d, eng, stage=1, role="stage1", setting=chosen, repeat=0, block=0, order=0,
+                                res=res2, status=final_st, reason=final_rsn, started_at=st_at2, accuracy=acc2,
+                                attempt=2, ref_info=self.refs[d["id"]][1],
+                            )
+                        else:
+                            ug_row = ug1
                     else:
                         ug_row = self._gate_with_confirmation(d, eng, chosen, stage=1, role="stage1", timeout_s=t_s)
                     if ug_row["status"] != "PASS":
@@ -1377,6 +1417,8 @@ class V02Runner:
             }
             pf_path = self.out / "preflight_ngspice.json"
             pf_path.write_text(json.dumps(pf, indent=2, sort_keys=True) + "\n")
+            if not pf["ok"]:
+                raise RuntimeError("v0.2 ngspice preflight failed: " + json.dumps(self.admissions, sort_keys=True))
             return self.rows
 
         if self.ref_only:

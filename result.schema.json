@@ -494,6 +494,9 @@
     {
       "if": {
         "properties": {
+          "schema_version": {
+            "const": "bench.result/1"
+          },
           "simulator": {
             "const": "zams"
           }

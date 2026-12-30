@@ -454,6 +454,12 @@ class SSH(unittest.TestCase):
         m["accuracy_gates"] = dict(v2.ACCURACY_GATES_V02)
         for i, d in enumerate(m["cohorts"]["cohort_b_unseen"]):
             d["id"] = f"v02-unseen-{i}"
+            d["repository"] = f"https://github.com/v02org{i}/unseen-repo-{i}"
+            d["commit"] = f"{i:040x}"
+            d["source"] = f"pex/u{i}.spice"
+            d["url"] = f"https://raw.githubusercontent.com/v02org{i}/unseen-repo-{i}/{i:040x}/pex/u{i}.spice"
+            d["sha256"] = f"{i + 1:064x}"
+            d["extra_includes"] = []
         for d in m["cohorts"]["cohort_a_known"] + m["cohorts"]["cohort_b_unseen"]:
             d["domain"] = "analog"
             d["supply_sources"] = ["i(vdd)"]
@@ -501,5 +507,9 @@ class SSH(unittest.TestCase):
             self.assertNotIn("simulators/xyce", pf_script)
             self.assertIn("--ref-state /home/ubuntu/ref_state.json.gz", pf_script)
             subprocess.run(["bash", "-n"], input=pf_script, text=True, check=True)
+            # --ref-state over S3 MUST be rejected upfront in preflight()!
+            args_s3_ref = SimpleNamespace(**{**vars(args), "ref_state": ref_st})
+            with self.assertRaisesRegex(ValueError, "--ref-state requires --transport ssh"):
+                a.preflight(args_s3_ref)
         finally:
             os.chdir(old)
