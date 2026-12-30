@@ -219,8 +219,10 @@ def validate_manifest(m, *, protocol="v0.1"):
         require(isinstance(a, list) and isinstance(b, list) and len(a) >= 2 and len(b) >= 3, "v0.2 cohort sizes")
         require(not any(d["id"] in V01_PUBLISHED_DECK_IDS for d in b),
                 "v0.2 UNSEEN cannot reuse v0.1 published deck IDs")
-        require(not any((d.get("sha256") or "").lower() in V01_PUBLISHED_DECK_SHAS for d in b),
-                "v0.2 UNSEEN cannot reuse v0.1 published deck SHA-256 digests")
+        require(not any(
+            (item.get("sha256") or "").lower() in V01_PUBLISHED_DECK_SHAS
+            for d in b for item in (d, *(d.get("extra_includes") or ()))
+        ), "v0.2 UNSEEN cannot reuse v0.1 published deck SHA-256 digests")
         require(cohort_repositories(b).isdisjoint(V01_PUBLISHED_DECK_REPOS),
                 "v0.2 UNSEEN cannot reuse v0.1 published repositories")
     else:

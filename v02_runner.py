@@ -328,13 +328,20 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                         st = bad
                         per_deck_status[d][eng] = bad
                 else:
-                    # Gate-only or coverage-only single-shot Stage-2 row
-                    if any(r["status"] == "FLAKY" for r in att_rows):
+                    # Gate-only, coverage-only, or anchor-first aborted pair (att_rows may be empty after pair_id filter)
+                    if not att_rows:
+                        a_ab = [
+                            r for r in rows
+                            if r["deck_id"] == d and r["engine_id"] == ANCHOR_ENGINE and r["stage"] == 2
+                            and comp_info and r.get("pair_id") == comp_info.get("pair_id") and r["status"] != "PASS"
+                        ]
+                        st = a_ab[-1]["status"] if a_ab else "INCOMPLETE"
+                    elif any(r["status"] == "FLAKY" for r in att_rows):
                         st = "FLAKY"
                     else:
                         st = att_rows[-1]["status"]
                     per_deck_status[d][eng] = st
-                    if st == "PASS":
+                    if st == "PASS" and att_rows:
                         last_r = att_rows[-1]
                         if last_r.get("peak_rss_bytes"):
                             rss_vals.append(last_r["peak_rss_bytes"] / 1048576.0)
@@ -385,9 +392,13 @@ def render_v02_report_from_rows(rows, state=None, *, campaign_id="v0.2"):
                     if def_s2:
                         max_da = max(r.get("attempt", 1) for r in def_s2)
                         da_rows = [r for r in def_s2 if r.get("attempt", 1) == max_da]
+                        da_comp = comp_blocks.get((d, eng, max_da))
+                        if da_comp and da_comp.get("pair_id"):
+                            da_rows = [r for r in da_rows if r.get("pair_id") == da_comp["pair_id"]]
                         da_meas = [r for r in da_rows if r["repeat"] > 0]
-                        if (da_meas and len(da_meas) == 4 and all(r["status"] == "PASS" for r in da_meas)) or (
-                            not da_meas and da_rows[-1]["status"] == "PASS"
+                        if (da_meas and len(da_meas) == 4 and {r["repeat"] for r in da_meas} == {1, 2, 3, 4}
+                                and all(r["status"] == "PASS" for r in da_meas)) or (
+                            not da_meas and da_rows and da_rows[-1]["status"] == "PASS"
                         ):
                             def_pass += 1
                     elif def_rows[-1]["status"] == "PASS":
@@ -483,7 +494,7 @@ class V02Runner:
         self.startup_overhead_s = {}
         for eng, spec in (specs or {}).items():
             img_digest = spec.image_digest
-            if img_digest is None and run_container_fn is None:
+            if img_digest is None and (run_container_fn is None or run_container_fn is hr.run_container_once):
                 img_digest = hr.resolve_image_digest(runtime, spec.image_ref)
                 if not img_digest and not allow_unwrapped_dev:
                     raise RuntimeError(f"failed to resolve immutable image digest for {eng}: {spec.image_ref}")

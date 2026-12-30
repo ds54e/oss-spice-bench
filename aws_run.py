@@ -578,8 +578,8 @@ def main():
     p.add_argument("--ngspice-only-preflight", action="store_true")
     p.add_argument("--preflight-refs", action="store_true",
                    help="also check both ngspice references during preflight")
-    p.add_argument("--hours", type=int, help="watchdog hours (1–24, default 2 for preflight, "
-                   "4 with references, 12 for SSH, 6 for S3)")
+    p.add_argument("--hours", type=int, help="watchdog hours (1–24, default 2 for v0.1 preflight, "
+                   "4 for v0.2 preflight or --preflight-refs, 12 for SSH, 6 for S3)")
     p.add_argument("--s3-bucket")
     for name in ("ami", "subnet", "security-group", "profile", "repo"):
         p.add_argument("--"+name, default="REQUIRED-"+name)

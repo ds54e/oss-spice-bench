@@ -361,6 +361,12 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             m_bad_sha["cohorts"]["cohort_b_unseen"][0]["sha256"] = next(iter(fetch.V01_PUBLISHED_DECK_SHAS))
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 fetch.validate_manifest(m_bad_sha, protocol="v0.2")
+            m_bad_repo = json.loads(json.dumps(m))
+            u0 = m_bad_repo["cohorts"]["cohort_b_unseen"][0]
+            u0["repository"] = "https://github.com/VLSIDA/sky130_sram_macros"
+            u0["url"] = f"https://raw.githubusercontent.com/VLSIDA/sky130_sram_macros/{u0['commit']}/{u0['source']}"
+            with self.assertRaisesRegex(ValueError, "repositories"):
+                fetch.validate_manifest(m_bad_repo, protocol="v0.2")
             # Rejects missing or non-canonical #branch supply_sources on transient v0.2 deck!
             m_bad_sup = json.loads(json.dumps(m))
             del m_bad_sup["cohorts"]["cohort_a_known"][0]["supply_sources"]
@@ -569,7 +575,9 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             orphan = dict(k1_meas[0], pair_id="orphan-vm1-pair", timing_status="INVALID",
                           instance={"id": "i-vm1", "type": "c8a.2xlarge", "boot_id": "b-vm1", "baseline": None})
             (r2.out / "s2-orphan-vm1.json").write_text(json.dumps(orphan) + "\n")
+            clean_rep = (r2.out / "report.md").read_text()
             rep_3vm = v2r.render_v02_report_from_rows([*disk_rows, orphan], disk_state)
+            self.assertEqual(rep_3vm, clean_rep)
             self.assertIn("PASS (1.00×)", rep_3vm)
             self.assertNotIn("INCOMPLETE", rep_3vm)
 
