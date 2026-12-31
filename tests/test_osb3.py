@@ -7,6 +7,7 @@ from pathlib import Path
 
 from osb import OSB_PROTOCOL_ID, OSB_SCHEMA_VERSION
 from osb.__main__ import main as osb_cli_main
+from osb.aws_campaign import build_m8a_guest_script, check_m8a_budget
 from osb.build import UNIFORM_BASE_IMAGE, compute_engine_build_id
 from osb.diff import diff_campaigns, render_diff_markdown
 from osb.replay import assert_replay_matches_published, replay_campaign
@@ -270,6 +271,30 @@ class TestOSB3Core(unittest.TestCase):
             self.assertEqual(len(prov["engine_build_id"]), 64)
             df_txt = (edir / "Dockerfile").read_text(encoding="utf-8")
             self.assertIn("gcc-14", df_txt, f"{eng}: Dockerfile must use uniform gcc-14")
+
+    def test_m8a_budget_guards_and_guest_script_syntax(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            lp = Path(tmp) / "ledger.json"
+            b = check_m8a_budget(lp, hours=4)
+            self.assertLessEqual(b["total_cents"], 3800)
+            lp.write_text(json.dumps({"entries": [{"reserved_cents": 3700}]}))
+            with self.assertRaisesRegex(ValueError, "budget cap exceeded"):
+                check_m8a_budget(lp, hours=4, is_retry=False)
+            # Retry buffer up to $48 hard cap allows +$10
+            b_retry = check_m8a_budget(lp, hours=2, is_retry=True)
+            self.assertLessEqual(b_retry["total_cents"], 4800)
+            with self.assertRaisesRegex(ValueError, "watchdog hours"):
+                check_m8a_budget(lp, hours=9)
+
+            script = build_m8a_guest_script(
+                mode="pair", manifest_rel="suites/sky130-core-v0.3/manifest.json",
+                campaign_id="v03-test", vm_id="v03-pair-zams", engine="zams", hours=4,
+            )
+            self.assertIn("SwapTotal", script)
+            self.assertIn("size=6G", script)
+            self.assertIn("gcc-14", script)
+            subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
 
 if __name__ == "__main__":
