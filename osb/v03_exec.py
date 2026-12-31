@@ -42,10 +42,9 @@ def _score_v02_dispatch(domain: str, ref_plot: dict, act_plot: dict, opts: dict)
     if domain == "analog":
         return v2.score_analog_v02(
             ref_plot, act_plot, opts["vectors"],
-            intervals=opts.get("intervals", 2000),
             final_time_s=opts["final_time_s"],
             start_s=opts.get("start_s", 0.0),
-            supply_vectors=opts.get("supply_vectors"),
+            supply_vectors=opts.get("supply_vectors") or (),
         )
     if domain == "switching":
         return v2.score_switching_v02(
@@ -54,14 +53,14 @@ def _score_v02_dispatch(domain: str, ref_plot: dict, act_plot: dict, opts: dict)
             sample_times=opts["sample_times"],
             start_s=opts.get("start_s", 0.0),
             final_time_s=opts["final_time_s"],
-            supply_vectors=opts.get("supply_vectors"),
+            supply_vectors=opts.get("supply_vectors") or (),
         )
     if domain == "oscillator":
         return v2.score_oscillator_v02(
             ref_plot, act_plot, opts["vectors"],
             settle_time_s=opts.get("settle_time_s", 0.0),
             final_time_s=opts["final_time_s"],
-            supply_vectors=opts.get("supply_vectors"),
+            supply_vectors=opts.get("supply_vectors") or (),
         )
     raise ValueError(f"unsupported domain {domain!r}")
 

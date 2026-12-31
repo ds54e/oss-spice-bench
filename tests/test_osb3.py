@@ -296,6 +296,16 @@ class TestOSB3Core(unittest.TestCase):
             self.assertIn("gcc-14", script)
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
+    def test_v03_exec_score_dispatch_real_verify_v02(self):
+        from osb.v03_exec import _score_v02_dispatch
+        t = [i * 1e-9 for i in range(101)]
+        plot = {"time": t, "v(x)": [0.9 + 0.5 * (i / 100.0) for i in range(101)], "i(vdd)": [-1e-3 for _ in range(101)]}
+        r_an = _score_v02_dispatch("analog", plot, plot, {"vectors": ["v(x)"], "final_time_s": 1e-7, "start_s": 0.0, "supply_vectors": ["i(vdd)"]})
+        self.assertEqual(r_an["status"], "PASS")
+        sw = {"time": t, "v(y)": [0.0 if i < 50 else 1.8 for i in range(101)], "i(vdd)": [-1e-3 for _ in range(101)]}
+        r_sw = _score_v02_dispatch("switching", sw, sw, {"vectors": ["v(y)"], "tclk_s": 5e-8, "sample_times": [2e-8, 8e-8], "start_s": 0.0, "final_time_s": 1e-7, "supply_vectors": ["i(vdd)"]})
+        self.assertEqual(r_sw["status"], "PASS")
+
 
 if __name__ == "__main__":
     unittest.main()
