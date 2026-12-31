@@ -113,7 +113,7 @@ def score_options_v02(deck):
     else:
         opts["final_time_s"] = r["stop_s"]
         if deck["domain"] == "analog":
-            opts["start_s"] = r["tmax_s"] if r.get("uic") else 0.0
+            opts.setdefault("start_s", r["tmax_s"] if r.get("uic") else 0.0)
         svs = _supply_vectors(deck)
         if svs:
             opts["supply_vectors"] = svs

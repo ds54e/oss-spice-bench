@@ -275,6 +275,18 @@ class VerifyV02ControlsTests(unittest.TestCase):
         self.assertEqual(ev_osc_sup["error_kind"], "STRUCTURAL")
         self.assertIn("missing supply vector i(vdd)", ev_osc_sup["reason"])
 
+        # 6. score_switching_v02 start_s skips power-on reset crossing before first sample_time and rejects start_s > min(sample_times)!
+        t_sw = [0.0, 1e-9, 2e-9, 5e-9, 10e-9, 20e-9, 21e-9, 30e-9]
+        ref_sw = {"time": t_sw, "v(q)": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.8, 1.8], "i(vdd)": [-1e-3] * len(t_sw)}
+        act_sw = {"time": t_sw, "v(q)": [1.8, 1.8, 0.0, 0.0, 0.0, 0.0, 1.8, 1.8], "i(vdd)": [-1e-3] * len(t_sw)}
+        ev_sw0 = v2.score_switching_v02(ref_sw, act_sw, vectors=["v(q)"], sample_times=[9.5e-9, 25e-9], tclk_s=10e-9, supply_vectors=["i(vdd)"])
+        self.assertEqual(ev_sw0["status"], "WRONG")
+        ev_sw5 = v2.score_switching_v02(ref_sw, act_sw, vectors=["v(q)"], sample_times=[9.5e-9, 25e-9], tclk_s=10e-9, supply_vectors=["i(vdd)"], start_s=5e-9)
+        self.assertEqual(ev_sw5["status"], "PASS")
+        ev_sw_bad = v2.score_switching_v02(ref_sw, act_sw, vectors=["v(q)"], sample_times=[9.5e-9, 25e-9], tclk_s=10e-9, start_s=10e-9)
+        self.assertEqual(ev_sw_bad["status"], "WRONG")
+        self.assertEqual(ev_sw_bad["error_kind"], "STRUCTURAL")
+
 
 if __name__ == "__main__":
     unittest.main()

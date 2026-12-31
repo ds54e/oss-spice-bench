@@ -11,7 +11,7 @@ ARG RUST_VERSION=1.101.0
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile minimal
 
-ARG SUMAC_COMMIT=b5d3f807a04381ac60233bf50fb32e9d9a0a5c22
+ARG SUMAC_COMMIT=6195b1ab88ca44b672f10df7def5c07f0d4798fa
 WORKDIR /src
 RUN git init -q sumac && git -C sumac fetch --depth=1 https://github.com/analogjedi/sumac-sim.git "${SUMAC_COMMIT}" \
     && git -C sumac checkout -q FETCH_HEAD \

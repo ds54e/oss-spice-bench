@@ -115,11 +115,20 @@ def validate_recipe(d):
     require(not re.search(r"(?im)^\s*\.(control|end|option\w*|save|temp|tran)\b", recipe["stimulus"]),
             "runner owns controls, save, temperature and transient")
     opts = recipe["score"]
-    fields = {"analog": {"currents", "sweep"}, "switching": {"sample_times", "codes", "tclk_s"},
+    fields = {"analog": {"currents", "sweep", "start_s"}, "switching": {"sample_times", "codes", "tclk_s", "start_s"},
               "oscillator": {"settle_time_s"}}
     require(set(opts) <= fields[d["domain"]] | {"vectors"}, "unknown scoring override")
     if "settle_time_s" in opts:
         require(0 <= opts["settle_time_s"] < recipe["stop_s"], "oscillator settle time")
+    if "start_s" in opts:
+        st_s = opts["start_s"]
+        require(
+            analysis == "sim" and isinstance(st_s, (int, float)) and not isinstance(st_s, bool)
+            and math.isfinite(st_s) and 0 <= st_s < recipe["stop_s"],
+            "invalid start_s",
+        )
+        if d["domain"] == "switching":
+            require(st_s <= min(opts["sample_times"]), "start_s after first sample_time")
     require(isinstance(opts["vectors"], list) and opts["vectors"] and
             all(re.fullmatch(r"[a-z0-9_.():#-]+", v) for v in opts["vectors"]), "vectors")
     for k in ("currents", "codes"):
@@ -254,6 +263,14 @@ def validate_manifest(m, *, protocol="v0.1"):
     for d in a+b:
         require(d["domain"] in SCORERS and re.fullmatch(r"[a-zA-Z0-9_-]+", d["id"]), "deck metadata")
         require(d.get("track", "core") in ("core", "stress_compat"), f"{d['id']}: invalid deck track")
+        require("scale_m" not in d, f"{d['id']}: scale_m must be placed inside recipe, not top-level")
+        if isinstance(d.get("recipe"), dict) and "scale_m" in d["recipe"]:
+            sc_v = d["recipe"]["scale_m"]
+            require(
+                isinstance(sc_v, (int, float)) and not isinstance(sc_v, bool)
+                and math.isfinite(sc_v) and sc_v > 0,
+                f"{d['id']}: recipe.scale_m must be a positive finite number",
+            )
         require(d.get("temperature_c", 27) == 27, "undeclared temperature")
         if d["recipe"] is None:
             pending.append(d["id"]+" recipe")
@@ -268,8 +285,16 @@ def validate_manifest(m, *, protocol="v0.1"):
                 ), f"{d['id']}: v0.2 transient deck requires canonical i(<source>) supply_sources")
     if m["frozen"]:
         require(not pending, "incomplete freeze: "+", ".join(pending))
-        dockerfile = Path(__file__).with_name("Dockerfile").read_text()
-        validate_images(dockerfile)
+        root_df = Path(__file__).with_name("Dockerfile").read_text()
+        validate_images(root_df)
+        zams_df_path = Path(__file__).with_name("simulators") / "zams" / "Dockerfile"
+        if protocol == "v0.2" and zams_df_path.is_file():
+            dockerfile = zams_df_path.read_text()
+            base = re.findall(r"(?im)^\s*FROM\s+(\S+)", dockerfile)
+            require(len(base) == 1 and re.fullmatch(r"ubuntu:24\.04@sha256:[0-9a-f]{64}", base[0]),
+                    "simulators/zams/Dockerfile requires a SHA-256 digest for ubuntu:24.04")
+        else:
+            dockerfile = root_df
         require(re.fullmatch("[0-9a-f]{40}", osdi["commit"]) and osdi["commit"] in dockerfile,
                 "OSDI build revision")
         for item in osdi["inputs"]:

@@ -352,8 +352,13 @@ def _segment_extremum(t, y, t0, t1, *, want_high):
 
 @_scorer_v02
 def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s, vdd=1.8,
-                        codes=(), supply_vectors=(), windows=None):
+                        codes=(), supply_vectors=(), windows=None, start_s=0.0):
     v1._check(sample_times and tclk_s > 0 and vdd > 0, "invalid clock or samples")
+    v1._check(
+        isinstance(start_s, (int, float)) and not isinstance(start_s, bool)
+        and math.isfinite(start_s) and 0.0 <= start_s <= min(sample_times),
+        "invalid start_s",
+    )
     g = ACCURACY_GATES_V02["switching"]
     edge_lim = fraction * max(g["edge_s"], g["edge_clock_fraction"] * tclk_s)
     rail_lim = fraction * max(g["rail_v"], g["rail_vdd_fraction"] * vdd)
@@ -391,8 +396,8 @@ def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s,
         if not v1._within(rail_err, rail_lim):
             failures.append(name + " rail level")
 
-        edges_ref = v1.crossings(ref["time"], ref[name], vdd / 2.0)
-        edges_act = v1.crossings(actual["time"], actual[name], vdd / 2.0)
+        edges_ref = [(d, t) for d, t in v1.crossings(ref["time"], ref[name], vdd / 2.0) if t >= start_s]
+        edges_act = [(d, t) for d, t in v1.crossings(actual["time"], actual[name], vdd / 2.0) if t >= start_s]
         crossings_match = ([d for d, _ in edges_ref] == [d for d, _ in edges_act])
         edge_err = None
         edge_pct = None
@@ -449,7 +454,7 @@ def score_switching_v02(ref, actual, vectors, fraction, *, sample_times, tclk_s,
         metrics[name] = entry
     if supply_vectors:
         metrics["_supply"] = score_supply_charge(
-            ref, actual, supply_vectors, fraction=fraction, start_s=0.0, end_s=ref["time"][-1],
+            ref, actual, supply_vectors, fraction=fraction, start_s=start_s, end_s=ref["time"][-1],
             windows=windows, failures=failures,
         )
     return metrics, failures

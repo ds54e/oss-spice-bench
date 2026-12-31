@@ -2,7 +2,7 @@
 engine_id = "sumac"
 adapter_version = "v0.3.0-sumac-tier2"
 repo = "https://github.com/analogjedi/sumac-sim"
-pinned_commit = "b5d3f807a04381ac60233bf50fb32e9d9a0a5c22"
+pinned_commit = "6195b1ab88ca44b672f10df7def5c07f0d4798fa"
 license_engine = "MPL-2.0"
 model_backend = "builtin_rust_bsim4"
 supports_threads = [1, 4, 8]

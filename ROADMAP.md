@@ -25,6 +25,28 @@ VAJAX), repositories with `NOASSERTION`, GPU or macOS proprietary-runtime forks
 (`VACASK`), and out-of-scope engines/PDKs (`Gnucap`, `WRspice`, `Cadnip.jl`,
 `GF180MCU`).
 
+### Evaluated & Watchlist OSS Engines (Status as of `2026-12-31`)
+
+To prevent silent omissions, external OSS SPICE engines not yet in the `v0.2`
+6-engine roster (`ngspice-47`, `Xyce 7.10`, `Zams`, `Sumac`, `Ohmic`, `Sansho`)
+are tracked transparently below (adapter PRs remain welcome anytime via
+event-driven `results-v0.2-rN` once Step 0 passes):
+
+| Engine | License | Current Status | Rationale / Next Path |
+| :--- | :--- | :--- | :--- |
+| **`neospice`** (`v0.3.0`) | `MIT` | **Tier-1 Smoke PASSED Basics (`v0.2-r1`)** | Verified `2026-12-31` on unmodified SKY130A `.lib tt`: `nfet_01v8` `.op` (`-0.501 mA`), inverter `.tran`, and `res_high_po_0p35` (`-85.8 µA`) match `ngspice-47`; `og-ldo-c-pex` hit B-source parse error (`missing ')' in V()`). Top `#7` candidate for `results-v0.2-r1`. |
+| **`kirimaspice`** (`v0.0.6`) | `Apache-2.0` | **Tier-1 Watch (`v0.2-rN`)** | C++23 + KLU + BSIM4 + OSDI 0.5 (Dec 31); docs state `.INCLUDE` inside `.LIB` is unsupported (blocks unmodified SKY130A `.lib`). |
+| **`FastSpice`** (`v1.2.0`) | `MIT-0` | **Blocked on SKY130A `.lib` Dialect** | Verified `2026-12-31`: LTspice dialect rejects `.lib "<file>" tt` (`lt:lib:open`, treats section name as filename). Re-check once HSPICE/ngspice `.lib <file> <section>` lands. |
+| **`spice-ts`** | `MIT` | **Tier-1 Watch (`v0.2-rN`)** | TypeScript/WASM (`@spice-ts/core`); sync `simulate()` fails on unmodified SKY130A `.lib` (needs custom async `.lib` resolver + PEX 12 GiB / 600 s check). |
+| **`SpiceSharp` + `SpiceSharpBSIM`** | `MIT` | **Deferred (`v0.2-rN` / PR)** | External `SpiceSharpBSIM` supports BSIM4.5 + binning; needs standalone CLI/parser harness integration. |
+| **`ElectronSim`** (`v0.1.3`) | `MIT` | **Tier-2 (`v0.3` IHP / OSDI)** | Built-in MOS Level 1–3 + OSDI IHP PSP103 proven; target for `v0.3` IHP SG13G2 track. |
+| **`RustSpice`** | `Apache-2.0` | **Tier-2 (`v0.3` IHP / OSDI)** | Current SKY130A flow uses `CC-BY-NC` `bsim4.va` (ineligible under OSI-only model rule); VBIC/OSDI fits `v0.3` IHP. |
+| **`Splice`** | `Apache-2.0` | **Watchlist (Pending BSIM4)** | Active Rust solver focusing on linear/diode/BJT models; re-evaluate once BSIM4 lands. |
+| **`capsaicin`** (`2AMLogic/capsaicin`) | `MIT` | **Watchlist (Pre-Alpha / Pending BSIM4 `.tran`)** | Clean-room Rust BSIM4 + SoA SIMD + batched corner/MC solver ("no deck simulated yet"; BSIM4 DC core only). Trigger SKY130A Step-0 once unmodified `.lib`, binning, BSIM4 charge/cap model, and inverter `.tran` waveform output work (post-#16); `psp103.va` (post-#24) for `v0.3` IHP. |
+| **`VACASK`** (`_0.4`) | `AGPL-3.0` | **Out of Scope (`v0.2`)** | Native VACASK dialect + OSDI 0.5 requires `ng2vc` translation outside neutral-netlist `v0.2`. |
+| **`Gnucap`** | `GPL` | **Out of Scope (`v0.2`)** | Lacks out-of-the-box SKY130A `.lib`/BSIM4.5/behavioral poly-R flow. |
+| **`RSpice`** | `RSpice License 2.0` | **Disqualified (`N/A_LICENSE`)** | Non-OSI source-available license restricting redistribution, embedding, and automated use. |
+
 ### License policy
 
 **OSI engines, purpose-unrestricted public compact models.** Evaluate the rights
