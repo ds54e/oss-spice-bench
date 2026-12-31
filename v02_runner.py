@@ -2037,12 +2037,16 @@ def build_known_per_deck_diag(local_known_selection):
 
 
 def merge_v02_run_dirs(run_dirs, *, campaign_id="v0.2", local_known_selection_path=None,
-                       require_complete=True):
+                       require_complete=True, allow_manifest_refresh=False):
     """Deterministically merge N Pair-VM v0.2 run directories sharing one frozen ref_basis/manifest.
 
     Returns (merged_rows, merged_state, report_markdown).
     Fails closed on missing complete.done, manifest/ref_basis mismatch, run_id mismatch,
     missing contestant selection, or duplicate contestant engine.
+    When allow_manifest_refresh=True (used for MINOR_REFRESH campaigns reusing an immutable
+    ref_state.json.gz), directories may carry distinct manifest_sha256 values (reflecting
+    refreshed contestant pins) ONLY while sharing the exact same ref_basis_sha256 and
+    passing per-directory complete.done / row manifest_sha256 consistency checks.
     """
     dirs = [Path(p) for p in run_dirs]
     if not dirs:
@@ -2055,6 +2059,7 @@ def merge_v02_run_dirs(run_dirs, *, campaign_id="v0.2", local_known_selection_pa
     merged_state = {
         "campaign_id": campaign_id,
         "manifest_sha256": None,
+        "manifest_sha256_by_run_id": {},
         "ref_basis_sha256": None,
         "run_ids": [],
         "admissions": {},
@@ -2109,7 +2114,9 @@ def merge_v02_run_dirs(run_dirs, *, campaign_id="v0.2", local_known_selection_pa
             manifest_sha = msha
             merged_state["manifest_sha256"] = msha
         elif msha != manifest_sha:
-            raise ValueError(f"manifest_sha256 mismatch in {d}: {msha} != {manifest_sha}")
+            if not allow_manifest_refresh:
+                raise ValueError(f"manifest_sha256 mismatch in {d}: {msha} != {manifest_sha}")
+            merged_state["manifest_sha256"] = "MIXED_MINOR_REFRESH"
         if ref_basis_sha is None:
             ref_basis_sha = rbsha
             merged_state["ref_basis_sha256"] = rbsha
@@ -2120,6 +2127,7 @@ def merge_v02_run_dirs(run_dirs, *, campaign_id="v0.2", local_known_selection_pa
         if not vm_run_id:
             raise ValueError(f"missing run_id in {st_path}")
         merged_state["run_ids"].append(vm_run_id)
+        merged_state["manifest_sha256_by_run_id"][vm_run_id] = msha
         if st.get("slots_sha256"):
             slots_shas.add(st["slots_sha256"])
         if st.get("selection_origin"):
@@ -2171,7 +2179,8 @@ def merge_v02_run_dirs(run_dirs, *, campaign_id="v0.2", local_known_selection_pa
         vm_anchor_walls = {}
         for row_path in sorted(d.glob("s*.json")):
             r = json.loads(row_path.read_bytes())
-            if r.get("manifest_sha256") != manifest_sha:
+            expected_row_msha = msha if allow_manifest_refresh else manifest_sha
+            if r.get("manifest_sha256") != expected_row_msha:
                 raise ValueError(f"row manifest_sha256 mismatch in {row_path}")
             if r.get("run_id") != vm_run_id:
                 raise ValueError(f"row run_id mismatch in {row_path}: {r.get('run_id')!r} != {vm_run_id!r}")

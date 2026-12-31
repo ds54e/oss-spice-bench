@@ -130,13 +130,7 @@ class V02RunnerIntegrationTests(unittest.TestCase):
         m["schema_version"] = "oss-spice-bench.manifest/2"
         m["manifest_tag"] = "manifest-freeze-v0.2"
         m["accuracy_gates"] = dict(v2.ACCURACY_GATES_V02)
-        zdf = (ROOT / "simulators/zams/Dockerfile").read_text()
-        m_rev = re.search(r"rev=([0-9a-f]{40})", zdf)
-        if m_rev:
-            old_rev = m["simulators"]["zams"]["osdi"]["commit"]
-            m["simulators"]["zams"]["osdi"]["commit"] = m_rev.group(1)
-            for inp in m["simulators"]["zams"]["osdi"]["inputs"]:
-                inp["url"] = inp["url"].replace(old_rev, m_rev.group(1))
+        m["simulators"]["zams"]["osdi"] = json.loads((ROOT / "manifest_v02.json").read_bytes())["simulators"]["zams"]["osdi"]
         for i, d in enumerate(m["cohorts"]["cohort_b_unseen"]):
             d["id"] = f"v02-unseen-{i}"
             d["repository"] = f"https://github.com/v02org{i}/unseen-repo-{i}"
@@ -1206,6 +1200,30 @@ class V02RunnerIntegrationTests(unittest.TestCase):
             (d_b / "v02_state.json").write_text(json.dumps(st_b))
             with self.assertRaisesRegex(ValueError, "missing anchor selection"):
                 v2r.merge_v02_run_dirs([d_a, d_b], require_complete=False)
+
+            # 6. allow_manifest_refresh=True merges distinct manifest_sha256 dirs sharing ref_basis_sha256,
+            # while still failing closed on ref_basis_sha256 mismatch or per-dir row manifest mismatch.
+            st_b["selections"]["ngspice-47"] = {"setting": "klu-1e-4"}
+            st_b["manifest_sha256"] = "cc" * 32
+            (d_a / "complete.done").write_text("aa" * 32 + "\n")
+            (d_b / "complete.done").write_text("cc" * 32 + "\n")
+            (d_b / "v02_state.json").write_text(json.dumps(st_b))
+            (d_a / "s2_a.json").write_text(json.dumps({"run_id": "vm-a", "manifest_sha256": "aa" * 32, "stage": 2, "engine_id": "xyce", "deck_id": "d1", "setting": "default-np1", "status": "PASS"}))
+            (d_b / "s2_b.json").write_text(json.dumps({"run_id": "vm-b", "manifest_sha256": "cc" * 32, "stage": 2, "engine_id": "zams", "deck_id": "d1", "setting": "default", "status": "PASS"}))
+            with self.assertRaisesRegex(ValueError, "manifest_sha256 mismatch"):
+                v2r.merge_v02_run_dirs([d_a, d_b], require_complete=True, allow_manifest_refresh=False)
+            mr, mst, _ = v2r.merge_v02_run_dirs([d_a, d_b], require_complete=True, allow_manifest_refresh=True)
+            self.assertEqual(len(mr), 2)
+            self.assertEqual(mst["manifest_sha256"], "MIXED_MINOR_REFRESH")
+            self.assertEqual(mst["manifest_sha256_by_run_id"], {"vm-a": "aa" * 32, "vm-b": "cc" * 32})
+            (d_b / "s2_b.json").write_text(json.dumps({"run_id": "vm-b", "manifest_sha256": "aa" * 32, "stage": 2, "engine_id": "zams", "deck_id": "d1", "setting": "default", "status": "PASS"}))
+            with self.assertRaisesRegex(ValueError, "row manifest_sha256 mismatch"):
+                v2r.merge_v02_run_dirs([d_a, d_b], require_complete=True, allow_manifest_refresh=True)
+            (d_b / "s2_b.json").write_text(json.dumps({"run_id": "vm-b", "manifest_sha256": "cc" * 32, "stage": 2, "engine_id": "zams", "deck_id": "d1", "setting": "default", "status": "PASS"}))
+            st_b["ref_basis_sha256"] = "dd" * 32
+            (d_b / "v02_state.json").write_text(json.dumps(st_b))
+            with self.assertRaisesRegex(ValueError, "ref_basis_sha256 mismatch"):
+                v2r.merge_v02_run_dirs([d_a, d_b], require_complete=True, allow_manifest_refresh=True)
 
 
 if __name__ == "__main__":

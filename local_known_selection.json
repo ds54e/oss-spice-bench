@@ -4,7 +4,7 @@
       "default_slot": "default",
       "engine_highz_failed": {},
       "engine_id": "ohmic",
-      "image_ref": "osb-ohmic:v020head",
+      "image_ref": "osb-ohmic:0.3.0-f6d1496e",
       "selection": {
         "p_max": 2,
         "pass_decks": [
@@ -14,7 +14,7 @@
         "qualified": true,
         "setting": "gear-1e-4",
         "slot_index": 3,
-        "stage1_geomean_s": 258.45890356580344,
+        "stage1_geomean_s": 190.14858900081273,
         "status": "QUALIFIED"
       },
       "slots_tested": [
@@ -26,884 +26,125 @@
       "stage1_rows": [
         {
           "accuracy": {
-            "error_kind": "WAVEFORM",
-            "failures": [
-              "v(ctop) peak"
-            ],
-            "metrics": {
-              "_supply": {
-                "i(vvcm)": {
-                  "charge_err_c": 1.8749537297957653e-13,
-                  "charge_limit_c": 3.7250000000000003e-13,
-                  "pct_of_gate": 50.33432831666484,
-                  "worst_window_s": [
-                    3.8250000000000004e-07,
-                    7.550000000000001e-07
-                  ]
-                }
-              },
-              "v(ctop)": {
-                "observed_max_dt_s": 5.000000000000376e-10,
-                "peak": 0.0835548403414692,
-                "peak_limit": 0.021026685294938022,
-                "peak_pct_of_gate": 397.37523613188927,
-                "rmse": 0.0022702238003657472,
-                "rmse_limit": 0.0052566713237345054,
-                "rmse_pct_of_gate": 43.18747854969385,
-                "swing": 2.102668529493802,
-                "t_peak_s": 1.4816003328038936e-06
-              }
-            },
-            "reason": "v(ctop) peak",
+            "max_pct_of_gate": 397.37523613188927,
             "status": "WRONG"
           },
           "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": 1.055005498830158,
-          "peak_rss_bytes": 933163008,
           "reason": "v(ctop) peak",
           "setting": "default",
           "status": "WRONG",
-          "wall_s": 387.449968226
+          "wall_s": 100.258
         },
         {
           "accuracy": {
-            "error_kind": "WAVEFORM",
-            "failures": [
-              "v(term_2) edge timing"
-            ],
-            "metrics": {
-              "_supply": {
-                "i(vdd)": {
-                  "charge_err_c": 6.610444596963027e-13,
-                  "charge_limit_c": 1.1738335448591556e-12,
-                  "pct_of_gate": 56.31500842614097,
-                  "worst_window_s": [
-                    5e-09,
-                    1.0375e-07
-                  ]
-                }
-              },
-              "v(term_0)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 7.099795807752749e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 70.99795807752749,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 7.7174175817283786,
-                "inter_crossing_shortfall_v": 0.013891351647111083,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0014432493136908864,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 4.009025871363573,
-                "ref_edge_count": 4
-              },
-              "v(term_1)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.2621179459264645e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 52.62117945926464,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 7.931238942326698,
-                "inter_crossing_shortfall_v": 0.014276230096188058,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0013053531525986095,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 3.6259809794405817,
-                "ref_edge_count": 4
-              },
-              "v(term_2)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.506633724418106e-11,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 150.66337244181057,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 7.8417647390660585,
-                "inter_crossing_shortfall_v": 0.014115176530318907,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0011643474125817566,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 3.2342983682826567,
-                "ref_edge_count": 4
-              },
-              "v(term_3)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 6.648837154982981e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 66.48837154982981,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 24.451527630052635,
-                "inter_crossing_shortfall_v": 0.04401274973409475,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0010012628945683666,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 2.7812858182454625,
-                "ref_edge_count": 4
-              },
-              "v(term_4)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 6.594437319607669e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 65.94437319607668,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 26.07384923236101,
-                "inter_crossing_shortfall_v": 0.046932928618249825,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0012496652940512387,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 3.4712924834756627,
-                "ref_edge_count": 4
-              },
-              "v(term_5)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 6.529849252061151e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 65.2984925206115,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 27.740413296648804,
-                "inter_crossing_shortfall_v": 0.04993274393396785,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0011167730468155668,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 3.102147352265463,
-                "ref_edge_count": 4
-              },
-              "v(term_6)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 6.488483878612562e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 64.88483878612561,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 29.949777198628393,
-                "inter_crossing_shortfall_v": 0.05390959895753111,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.000977621878905266,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 2.7156163302924052,
-                "ref_edge_count": 4
-              },
-              "v(term_7)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 6.674761577689075e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 66.74761577689074,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 30.950894016745156,
-                "inter_crossing_shortfall_v": 0.05571160923014129,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0011357510085627798,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 3.154863912674388,
-                "ref_edge_count": 4
-              }
-            },
-            "reason": "v(term_2) edge timing",
+            "max_pct_of_gate": 56.31500842614097,
             "status": "WRONG"
           },
           "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": 1.1235733533478918,
-          "peak_rss_bytes": 265752576,
           "reason": "v(term_2) edge timing",
           "setting": "default",
           "status": "WRONG",
-          "wall_s": 267.4152089
+          "wall_s": 119.461
         },
         {
           "accuracy": {},
           "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.4889679977457164,
-          "peak_rss_bytes": 201809920,
-          "reason": "container exit 1",
+          "reason": "exit 1: error: tran: the circuit has no unique solution at `xldo.rst_n`",
           "setting": "default",
           "status": "CRASH",
-          "wall_s": 6.034523921
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.2148550266467393,
-          "peak_rss_bytes": 201203712,
-          "reason": "container exit 1",
-          "setting": "default",
-          "status": "CRASH",
-          "wall_s": 11.317986672
+          "wall_s": 2.032
         },
         {
           "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vvcm)": {
-                  "charge_err_c": 1.9418491780315012e-14,
-                  "charge_limit_c": 3.7249999999999993e-13,
-                  "pct_of_gate": 5.213017927601347,
-                  "worst_window_s": [
-                    7.550000000000001e-07,
-                    1.1275e-06
-                  ]
-                }
-              },
-              "v(ctop)": {
-                "observed_max_dt_s": 5.000000000000376e-10,
-                "peak": 0.006951470443471663,
-                "peak_limit": 0.021026685294938022,
-                "peak_pct_of_gate": 33.06022963659976,
-                "rmse": 0.00015959405328583277,
-                "rmse_limit": 0.0052566713237345054,
-                "rmse_pct_of_gate": 3.0360287614948716,
-                "swing": 2.102668529493802,
-                "t_peak_s": 1.0171997881558805e-07
-              }
-            },
+            "max_pct_of_gate": 33.06022963659976,
             "status": "PASS"
           },
           "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": 1.1624566984735478,
-          "peak_rss_bytes": 930791424,
           "reason": null,
           "setting": "reltol-1e-4",
           "status": "PASS",
-          "wall_s": 397.080103376
+          "wall_s": 125.579
         },
         {
           "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vdd)": {
-                  "charge_err_c": 5.935147429245582e-14,
-                  "charge_limit_c": 1.1738335448591556e-12,
-                  "pct_of_gate": 5.056208740360816,
-                  "worst_window_s": [
-                    5e-09,
-                    1.0375e-07
-                  ]
-                }
-              },
-              "v(term_0)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.801995090481168e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.801995090481167,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 2.8973410810840936,
-                "inter_crossing_shortfall_v": 0.005215213945951369,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00019248309989694512,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5346752774915141,
-                "ref_edge_count": 4
-              },
-              "v(term_1)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.921266605457962e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.921266605457961,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.5215290539489152,
-                "inter_crossing_shortfall_v": 0.0009387522971080475,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00018317593244354669,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5088220345654074,
-                "ref_edge_count": 4
-              },
-              "v(term_2)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 2.61337175312801e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 26.133717531280098,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 1.4646240022877755,
-                "inter_crossing_shortfall_v": 0.0026363232041179963,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00020350269388513809,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5652852607920502,
-                "ref_edge_count": 4
-              },
-              "v(term_3)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.658079648609423e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.658079648609423,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 1.6225151073593715,
-                "inter_crossing_shortfall_v": 0.002920527193246869,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00018373007555894105,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5103613209970584,
-                "ref_edge_count": 4
-              },
-              "v(term_4)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.665317566319535e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.665317566319534,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 2.676871378117784,
-                "inter_crossing_shortfall_v": 0.004818368480612012,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0001664842342083972,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.4624562061344366,
-                "ref_edge_count": 4
-              },
-              "v(term_5)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.682924233506762e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.682924233506761,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 2.871377489324336,
-                "inter_crossing_shortfall_v": 0.005168479480783805,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00016738177954733757,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.4649493876314932,
-                "ref_edge_count": 4
-              },
-              "v(term_6)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.73124225918895e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.731242259188949,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 2.0882631173364032,
-                "inter_crossing_shortfall_v": 0.0037588736112055265,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00019520775696668657,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5422437693519071,
-                "ref_edge_count": 4
-              },
-              "v(term_7)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.863605887629782e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.863605887629782,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 2.43912997575868,
-                "inter_crossing_shortfall_v": 0.004390433956365625,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00017461502631754833,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.48504173977096754,
-                "ref_edge_count": 4
-              }
-            },
+            "max_pct_of_gate": 5.056208740360816,
             "status": "PASS"
           },
           "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": 1.2189619422556952,
-          "peak_rss_bytes": 251920384,
           "reason": null,
           "setting": "reltol-1e-4",
           "status": "PASS",
-          "wall_s": 293.905666437
+          "wall_s": 304.377
         },
         {
           "accuracy": {},
           "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.7160735613712075,
-          "peak_rss_bytes": 202010624,
-          "reason": "container exit 1",
+          "reason": "exit 1: error: tran: the circuit has no unique solution at `xldo.rst_n`",
           "setting": "reltol-1e-4",
           "status": "CRASH",
-          "wall_s": 3.183036044
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.698597245375387,
-          "peak_rss_bytes": 202121216,
-          "reason": "container exit 1",
-          "setting": "reltol-1e-4",
-          "status": "CRASH",
-          "wall_s": 2.886152096
+          "wall_s": 1.956
         },
         {
           "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vvcm)": {
-                  "charge_err_c": 4.492701458896647e-15,
-                  "charge_limit_c": 3.7250000000000003e-13,
-                  "pct_of_gate": 1.20609435138165,
-                  "worst_window_s": [
-                    3.8250000000000004e-07,
-                    7.550000000000001e-07
-                  ]
-                }
-              },
-              "v(ctop)": {
-                "observed_max_dt_s": 5.000000000000376e-10,
-                "peak": 0.005249484490713163,
-                "peak_limit": 0.021026685294938022,
-                "peak_pct_of_gate": 24.965820418575092,
-                "rmse": 0.00012210350450193793,
-                "rmse_limit": 0.0052566713237345054,
-                "rmse_pct_of_gate": 2.3228293530665662,
-                "swing": 2.102668529493802,
-                "t_peak_s": 1.0131557191267642e-07
-              }
-            },
+            "max_pct_of_gate": 24.965820418575092,
             "status": "PASS"
           },
           "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": 1.1551588647075586,
-          "peak_rss_bytes": 965021696,
           "reason": null,
           "setting": "reltol-1e-5",
           "status": "PASS",
-          "wall_s": 508.694088712
+          "wall_s": 213.575
         },
         {
-          "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vdd)": {
-                  "charge_err_c": 4.5208426591073695e-14,
-                  "charge_limit_c": 1.1481848209495472e-12,
-                  "pct_of_gate": 3.937382359199488,
-                  "worst_window_s": [
-                    3.0125e-07,
-                    4e-07
-                  ]
-                }
-              },
-              "v(term_0)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.468930543867089e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.4689305438670885,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00018436328614646058,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5121202392957238,
-                "ref_edge_count": 4
-              },
-              "v(term_1)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 5.710074150124857e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 5.710074150124856,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00018945280743509763,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5262577984308267,
-                "ref_edge_count": 4
-              },
-              "v(term_2)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.1645096818932762e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 11.64509681893276,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00019127753527037328,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5313264868621479,
-                "ref_edge_count": 4
-              },
-              "v(term_3)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 4.582341304817115e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 4.582341304817114,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00019099937815325596,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5305538282034887,
-                "ref_edge_count": 4
-              },
-              "v(term_4)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 4.2817021568205426e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 4.2817021568205424,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00019027173419039478,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5285325949733187,
-                "ref_edge_count": 4
-              },
-              "v(term_5)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 4.559449543063841e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 4.55944954306384,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00019018762000722056,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5282989444645015,
-                "ref_edge_count": 4
-              },
-              "v(term_6)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 4.666030694024016e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 4.666030694024015,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00018996890655254006,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.527691407090389,
-                "ref_edge_count": 4
-              },
-              "v(term_7)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 4.838303324272238e-13,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 4.838303324272237,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.0,
-                "inter_crossing_shortfall_v": 0.0,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00019463097425065357,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 0.5406415951407043,
-                "ref_edge_count": 4
-              }
-            },
-            "status": "PASS"
-          },
+          "accuracy": {},
           "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": 1.0553043388761267,
-          "peak_rss_bytes": 255893504,
-          "reason": null,
+          "reason": "timeout 720s",
           "setting": "reltol-1e-5",
-          "status": "PASS",
-          "wall_s": 1171.709319718
+          "status": "TIMEOUT",
+          "wall_s": 720.175
         },
         {
           "accuracy": {},
           "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.733260175285569,
-          "peak_rss_bytes": 201826304,
-          "reason": "container exit 1",
+          "reason": "exit 1: error: tran: the circuit has no unique solution at `xldo.rst_n`",
           "setting": "reltol-1e-5",
           "status": "CRASH",
-          "wall_s": 3.10132205
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.7399417854451977,
-          "peak_rss_bytes": 202252288,
-          "reason": "container exit 1",
-          "setting": "reltol-1e-5",
-          "status": "CRASH",
-          "wall_s": 2.787189227
+          "wall_s": 1.779
         },
         {
           "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vvcm)": {
-                  "charge_err_c": 1.6619291235900628e-14,
-                  "charge_limit_c": 3.7249999999999993e-13,
-                  "pct_of_gate": 4.461554694201512,
-                  "worst_window_s": [
-                    7.550000000000001e-07,
-                    1.1275e-06
-                  ]
-                }
-              },
-              "v(ctop)": {
-                "observed_max_dt_s": 5.000000000000376e-10,
-                "peak": 0.007461332733431525,
-                "peak_limit": 0.021026685294938022,
-                "peak_pct_of_gate": 35.48506399735659,
-                "rmse": 0.00022857228790986825,
-                "rmse_limit": 0.0052566713237345054,
-                "rmse_pct_of_gate": 4.348232442797722,
-                "swing": 2.102668529493802,
-                "t_peak_s": 6.013288648279099e-07
-              }
-            },
+            "max_pct_of_gate": 35.48506399735659,
             "status": "PASS"
           },
           "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": 1.3448716983361062,
-          "peak_rss_bytes": 929841152,
           "reason": null,
           "setting": "gear-1e-4",
           "status": "PASS",
-          "wall_s": 195.799063454
+          "wall_s": 114.761
         },
         {
           "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vdd)": {
-                  "charge_err_c": 6.26865880443879e-14,
-                  "charge_limit_c": 1.1479549621750317e-12,
-                  "pct_of_gate": 5.46071841752533,
-                  "worst_window_s": [
-                    1.0375e-07,
-                    2.025e-07
-                  ]
-                }
-              },
-              "v(term_0)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.2035060802388985e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 12.035060802388983,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 1.5790521065106586,
-                "inter_crossing_shortfall_v": 0.002842293791719186,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00036336428213079586,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.0093452281410995,
-                "ref_edge_count": 4
-              },
-              "v(term_1)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.2253492186048387e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 12.253492186048385,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 2.201214580802456,
-                "inter_crossing_shortfall_v": 0.003962186245444421,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00038066709117678954,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.057408586602193,
-                "ref_edge_count": 4
-              },
-              "v(term_2)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 3.3458010983216275e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 33.45801098321627,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 0.4934404991048986,
-                "inter_crossing_shortfall_v": 0.0008881928983888177,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0003679912399809915,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.0221978888360874,
-                "ref_edge_count": 4
-              },
-              "v(term_3)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.1723976909847189e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 11.723976909847188,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 1.0621754669690482,
-                "inter_crossing_shortfall_v": 0.001911915840544287,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00037491658249866333,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.0414349513851757,
-                "ref_edge_count": 4
-              },
-              "v(term_4)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.1831980327593384e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 11.831980327593383,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 1.316637690345068,
-                "inter_crossing_shortfall_v": 0.002369947842621123,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0003692057185988862,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.0255714405524614,
-                "ref_edge_count": 4
-              },
-              "v(term_5)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.1929968521474264e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 11.929968521474262,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 1.598294793265293,
-                "inter_crossing_shortfall_v": 0.0028769306278775275,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00037176958612494815,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.0326932947915226,
-                "ref_edge_count": 4
-              },
-              "v(term_6)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.2131122637412923e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 12.131122637412922,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 1.9937314176062442,
-                "inter_crossing_shortfall_v": 0.00358871655169124,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.0003752993723813436,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.042498256614843,
-                "ref_edge_count": 4
-              },
-              "v(term_7)": {
-                "act_edge_count": 4,
-                "bits_match": true,
-                "crossings_match": true,
-                "edge_error_s": 1.2395403939388793e-12,
-                "edge_limit_s": 1.0000000000000001e-11,
-                "edge_pct_of_gate": 12.395403939388792,
-                "edges": 4,
-                "inter_crossing_limit_v": 0.18000000000000002,
-                "inter_crossing_pct_of_gate": 2.1370979289557654,
-                "inter_crossing_shortfall_v": 0.003846776272120378,
-                "observed_max_dt_s": 5.0000000000003756e-11,
-                "rail_error_v": 0.00037154181425669286,
-                "rail_limit_v": 0.036000000000000004,
-                "rail_pct_of_gate": 1.03206059515748,
-                "ref_edge_count": 4
-              }
-            },
+            "max_pct_of_gate": 5.46071841752533,
             "status": "PASS"
           },
           "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": 1.212858248205742,
-          "peak_rss_bytes": 253300736,
           "reason": null,
           "setting": "gear-1e-4",
           "status": "PASS",
-          "wall_s": 341.171217339
+          "wall_s": 315.059
         },
         {
           "accuracy": {},
           "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.752163209557199,
-          "peak_rss_bytes": 202293248,
-          "reason": "container exit 1",
+          "reason": "exit 1: error: tran: the circuit has no unique solution at `xldo.rst_n`",
           "setting": "gear-1e-4",
           "status": "CRASH",
-          "wall_s": 2.89953069
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.7784440094783114,
-          "peak_rss_bytes": 202371072,
-          "reason": "container exit 1",
-          "setting": "gear-1e-4",
-          "status": "CRASH",
-          "wall_s": 2.776467504
+          "wall_s": 1.689
         }
       ],
-      "step0_quarantined": {}
+      "step0_quarantined": {
+        "res_generic_po": "non-core passive mismatch (res_generic_po)"
+      }
     },
     "sansho": {
       "default_slot": "default",
@@ -3473,234 +2714,144 @@
       "default_slot": "default",
       "engine_highz_failed": {},
       "engine_id": "zams",
-      "image_ref": "osb-zams:v0700",
+      "image_ref": "osb-zams:v0.75.0-native",
       "selection": {
-        "p_max": 1,
-        "qualified": false,
-        "setting": null,
-        "status": "COVERAGE_ONLY"
+        "p_max": 2,
+        "pass_decks": [
+          "jku-cdac-12b-pex",
+          "tt09-tdc-rc-pex"
+        ],
+        "qualified": true,
+        "setting": "vx",
+        "slot_index": 3,
+        "stage1_geomean_s": 498.3599405349513,
+        "status": "QUALIFIED"
       },
       "slots_tested": [
         "default",
-        "cx",
         "ax",
+        "mx",
         "vx"
       ],
       "stage1_rows": [
         {
-          "accuracy": {},
-          "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": null,
-          "peak_rss_bytes": null,
-          "reason": "external deadline",
-          "setting": "default",
-          "status": "TIMEOUT",
-          "wall_s": 1348.093488387
-        },
-        {
-          "accuracy": {},
-          "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": null,
-          "peak_rss_bytes": null,
-          "reason": "external deadline",
-          "setting": "default",
-          "status": "TIMEOUT",
-          "wall_s": 1446.28295511
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 0.9949595929426231,
-          "peak_rss_bytes": 82493440,
-          "reason": "container exit 4",
-          "setting": "default",
-          "status": "CRASH",
-          "wall_s": 1.216645388
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 0.9861344038768216,
-          "peak_rss_bytes": 82522112,
-          "reason": "container exit 4",
-          "setting": "default",
-          "status": "CRASH",
-          "wall_s": 0.818880263
-        },
-        {
-          "accuracy": {},
-          "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": null,
-          "peak_rss_bytes": null,
-          "reason": "external deadline",
-          "setting": "cx",
-          "status": "TIMEOUT",
-          "wall_s": 1347.553191869
-        },
-        {
-          "accuracy": {},
-          "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": null,
-          "peak_rss_bytes": null,
-          "reason": "external deadline",
-          "setting": "cx",
-          "status": "TIMEOUT",
-          "wall_s": 1446.25823591
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 0.9962683716398314,
-          "peak_rss_bytes": 81166336,
-          "reason": "container exit 4",
-          "setting": "cx",
-          "status": "CRASH",
-          "wall_s": 0.803842642
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.330120029810573,
-          "peak_rss_bytes": 81690624,
-          "reason": "container exit 4",
-          "setting": "cx",
-          "status": "CRASH",
-          "wall_s": 0.927406529
-        },
-        {
           "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vvcm)": {
-                  "charge_err_c": 6.4057804898690385e-15,
-                  "charge_limit_c": 3.7250000000000003e-13,
-                  "pct_of_gate": 1.719672614729943,
-                  "worst_window_s": [
-                    3.8250000000000004e-07,
-                    7.550000000000001e-07
-                  ]
-                }
-              },
-              "v(ctop)": {
-                "observed_max_dt_s": 4.999999999999995e-10,
-                "peak": 0.0056492081238677105,
-                "peak_limit": 0.021026685294938022,
-                "peak_pct_of_gate": 26.86685059783391,
-                "rmse": 0.00015819067698705656,
-                "rmse_limit": 0.0052566713237345054,
-                "rmse_pct_of_gate": 3.0093317090761706,
-                "swing": 2.102668529493802,
-                "t_peak_s": 1.481628043003959e-06
-              }
-            },
+            "max_pct_of_gate": 27.33239445431651,
             "status": "PASS"
           },
           "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": 1.660438473361348,
-          "peak_rss_bytes": 1422852096,
           "reason": null,
-          "setting": "ax",
+          "setting": "default",
           "status": "PASS",
-          "wall_s": 948.660751525
+          "wall_s": 656.319
         },
         {
           "accuracy": {},
           "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": null,
-          "peak_rss_bytes": null,
-          "reason": "external deadline",
-          "setting": "ax",
+          "reason": "timeout 720s",
+          "setting": "default",
           "status": "TIMEOUT",
-          "wall_s": 1446.723298206
+          "wall_s": 720.013
         },
         {
           "accuracy": {},
           "deck_id": "og-ldo-c-pex",
-          "effective_cores": 0.6970436192860874,
-          "peak_rss_bytes": 118042624,
-          "reason": "container exit 4",
-          "setting": "ax",
+          "reason": "exit 4: zams: DC portfolio exhausted without a clean operating point; direct Newton: Newton iteration limit; Gmin stepping: Newton iteration limit; PTC: implicit PTC budget exhausted (642 iterations, 590 factorizations); structurally singular matrix at column 2662: columns [2662] share only rows []; columns [xldo.ui_in[2] (terminal at /work/deck.sp:556)], rows []",
+          "setting": "default",
           "status": "CRASH",
-          "wall_s": 1.54930046
-        },
-        {
-          "accuracy": {},
-          "deck_id": "og-ldo-c-pex",
-          "effective_cores": 1.0756297790158067,
-          "peak_rss_bytes": 86839296,
-          "reason": "container exit 4",
-          "setting": "ax",
-          "status": "CRASH",
-          "wall_s": 0.881608169
+          "wall_s": 88.815
         },
         {
           "accuracy": {
-            "metrics": {
-              "_supply": {
-                "i(vvcm)": {
-                  "charge_err_c": 7.728338979686628e-15,
-                  "charge_limit_c": 3.7250000000000003e-13,
-                  "pct_of_gate": 2.0747218737413764,
-                  "worst_window_s": [
-                    3.8250000000000004e-07,
-                    7.550000000000001e-07
-                  ]
-                }
-              },
-              "v(ctop)": {
-                "observed_max_dt_s": 3.0000000000000004e-09,
-                "peak": 0.00559900933022095,
-                "peak_limit": 0.021026685294938022,
-                "peak_pct_of_gate": 26.628112095104495,
-                "rmse": 0.00040376860938990896,
-                "rmse_limit": 0.0052566713237345054,
-                "rmse_pct_of_gate": 7.681070101660056,
-                "swing": 2.102668529493802,
-                "t_peak_s": 5.095784462502918e-07
-              }
-            },
+            "max_pct_of_gate": 26.866850597847638,
             "status": "PASS"
           },
           "deck_id": "jku-cdac-12b-pex",
-          "effective_cores": 1.284938660315954,
-          "peak_rss_bytes": 735727616,
           "reason": null,
-          "setting": "vx",
+          "setting": "ax",
           "status": "PASS",
-          "wall_s": 1037.981922555
+          "wall_s": 359.23
         },
         {
           "accuracy": {},
           "deck_id": "tt09-tdc-rc-pex",
-          "effective_cores": 1.2938184889405184,
-          "peak_rss_bytes": 241664000,
-          "reason": "container exit 4",
-          "setting": "vx",
-          "status": "CRASH",
-          "wall_s": 1219.921389663
+          "reason": "timeout 720s",
+          "setting": "ax",
+          "status": "TIMEOUT",
+          "wall_s": 720.107
         },
         {
           "accuracy": {},
           "deck_id": "og-ldo-c-pex",
-          "effective_cores": 0.9965723029913302,
-          "peak_rss_bytes": 89083904,
-          "reason": "container exit 4",
-          "setting": "vx",
+          "reason": "exit 4: zams: DC portfolio exhausted without a clean operating point; direct Newton: Newton iteration limit; Gmin stepping: Newton iteration limit; PTC: implicit PTC budget exhausted (642 iterations, 590 factorizations); structurally singular matrix at column 2662: columns [2662] share only rows []; columns [xldo.ui_in[2] (terminal at /work/deck.sp:556)], rows []",
+          "setting": "ax",
           "status": "CRASH",
-          "wall_s": 1.894809834
+          "wall_s": 85.679
+        },
+        {
+          "accuracy": {
+            "max_pct_of_gate": 26.628112095105553,
+            "status": "PASS"
+          },
+          "deck_id": "jku-cdac-12b-pex",
+          "reason": null,
+          "setting": "mx",
+          "status": "PASS",
+          "wall_s": 220.541
+        },
+        {
+          "accuracy": {
+            "max_pct_of_gate": 1.3403669475546232,
+            "status": "WRONG"
+          },
+          "deck_id": "tt09-tdc-rc-pex",
+          "reason": "v(term_2) edge timing",
+          "setting": "mx",
+          "status": "WRONG",
+          "wall_s": 669.291
         },
         {
           "accuracy": {},
           "deck_id": "og-ldo-c-pex",
-          "effective_cores": 0.9857029156532604,
-          "peak_rss_bytes": 87019520,
-          "reason": "container exit 4",
+          "reason": "exit 4: zams: DC portfolio exhausted without a clean operating point; direct Newton: Newton iteration limit; Gmin stepping: Newton iteration limit; PTC: implicit PTC budget exhausted (642 iterations, 590 factorizations); structurally singular matrix at column 2662: columns [2662] share only rows []; columns [xldo.ui_in[2] (terminal at /work/deck.sp:556)], rows []",
+          "setting": "mx",
+          "status": "CRASH",
+          "wall_s": 78.373
+        },
+        {
+          "accuracy": {
+            "max_pct_of_gate": 25.243289059182892,
+            "status": "PASS"
+          },
+          "deck_id": "jku-cdac-12b-pex",
+          "reason": null,
+          "setting": "vx",
+          "status": "PASS",
+          "wall_s": 425.17
+        },
+        {
+          "accuracy": {
+            "max_pct_of_gate": 1.7458449557550209,
+            "status": "PASS"
+          },
+          "deck_id": "tt09-tdc-rc-pex",
+          "reason": null,
+          "setting": "vx",
+          "status": "PASS",
+          "wall_s": 584.149
+        },
+        {
+          "accuracy": {},
+          "deck_id": "og-ldo-c-pex",
+          "reason": "exit 4: zams: DC portfolio exhausted without a clean operating point; direct Newton: Newton iteration limit; Gmin stepping: Newton iteration limit; PTC: implicit PTC budget exhausted (642 iterations, 590 factorizations); structurally singular matrix at column 2662: columns [2662] share only rows []; columns [xldo.ui_in[2] (terminal at /work/deck.sp:556)], rows []",
           "setting": "vx",
           "status": "CRASH",
-          "wall_s": 1.910830302
+          "wall_s": 78.992
         }
       ],
-      "step0_quarantined": {}
+      "step0_quarantined": {
+        "res_generic_po": "non-core passive mismatch (res_generic_po)"
+      }
     }
   },
   "known_core_decks": [
@@ -3708,7 +2859,7 @@
     "tt09-tdc-rc-pex",
     "og-ldo-c-pex"
   ],
-  "manifest_tag": "manifest-freeze-v0.2",
+  "manifest_tag": "manifest-freeze-v0.2.2",
   "schema_version": "oss-spice-bench.local-known-selection/2",
-  "selection_origin": "author-selected (local KNOWN Core K=4, zero UNSEEN exposure; open PR window)"
+  "selection_origin": "v0.2-r1 minor refresh: Zams v0.75.0 (All-Native source build, 659f8fa2) and Ohmic 0.3.0 (f6d1496e) re-selected on dot-worker-03 (8 vCPU, scored vs canonical AWS v02-ref-01 ref-a/ref-b); unchanged Sumac/Xyce/Sansho selections preserved from v0.2.1"
 }

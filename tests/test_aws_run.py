@@ -468,14 +468,9 @@ class SSH(unittest.TestCase):
             d["recipe"]["tmax_s"] = 0.01
             d["recipe"]["uic"] = False
             d["recipe"]["score"] = {"vectors": ["v(x)"]}
-        import re
-        zdf = (Path(__file__).resolve().parent.parent / "simulators/zams/Dockerfile").read_text()
-        m_rev = re.search(r"rev=([0-9a-f]{40})", zdf)
-        if m_rev:
-            old_rev = m["simulators"]["zams"]["osdi"]["commit"]
-            m["simulators"]["zams"]["osdi"]["commit"] = m_rev.group(1)
-            for inp in m["simulators"]["zams"]["osdi"]["inputs"]:
-                inp["url"] = inp["url"].replace(old_rev, m_rev.group(1))
+        m["simulators"]["zams"]["osdi"] = json.loads(
+            (Path(__file__).resolve().parent.parent / "manifest_v02.json").read_bytes()
+        )["simulators"]["zams"]["osdi"]
 
         mf = self.root / "manifest.json"
         mf.write_text(json.dumps(m))

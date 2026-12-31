@@ -1,6 +1,6 @@
 {
   "schema_version": "oss-spice-bench.manifest/2",
-  "manifest_tag": "manifest-freeze-v0.2.1",
+  "manifest_tag": "manifest-freeze-v0.2.2",
   "frozen": true,
   "pdk": {
     "name": "sky130A",
@@ -39,40 +39,42 @@
       "license_notes": "ngspice-47.tar.gz includes the UC Berkeley BSIM4 4.8.3 C sources under ECL-2.0 and bundles SuiteSparse KLU under LGPL-2.1-or-later."
     },
     "zams": {
-      "version": "v0.70.0",
-      "url": "https://github.com/ds54e/zams/releases/download/v0.70.0/zams-v0.70.0-linux-x86_64.tar.gz",
-      "commit": "v0.70.0",
-      "sha256": "a0d0561e166621915e9b87e2a4f0ddec2f136b2c366621664d77fea159d9ac5a",
+      "version": "v0.75.0",
+      "url": "https://github.com/ds54e/zams/releases/download/v0.75.0/zams-v0.75.0-linux-x86_64.tar.gz",
+      "commit": "v0.75.0",
+      "source_commit": "659f8fa23b671a952e43a9d52d1b356517cf71eb",
+      "build_mode": "source_native",
+      "sha256": "51565213addc5065c44a95e32b84e645a589899c4f5cf0f74f5296bc75d8d720",
       "spdx_license": "Apache-2.0",
       "license_verified": true,
       "osdi": {
-        "commit": "c91780dcff2d62960d22d1c369f28dad36402a98",
+        "commit": "659f8fa23b671a952e43a9d52d1b356517cf71eb",
         "spdx_license": "ECL-2.0",
         "license_verified": true,
         "model_licenses": [
           "ECL-2.0"
         ],
-        "license_notes": "bsim4_ecl.osdi uses the same ECL-2.0 UC Berkeley BSIM4 4.8.3 C sources from ngspice-47.tar.gz.",
+        "license_notes": "bsim4_ecl.osdi uses the same ECL-2.0 UC Berkeley BSIM4 4.8.3 C sources from ngspice-47.tar.gz, compiled with --march native.",
         "inputs": [
           {
             "name": "prepare_bsim4_ecl.py",
             "spdx_license": "Apache-2.0",
             "source_note": "Selected Apache-2.0 from the ds54e/zams header (Apache-2.0 OR MIT).",
-            "url": "https://raw.githubusercontent.com/ds54e/zams/c91780dcff2d62960d22d1c369f28dad36402a98/crates/zams-osdi/pdk/prepare_bsim4_ecl.py",
-            "sha256": "18ea0f26a505bb37e5968bd29b4d2219f044a4f96b2924a81bcbb3f98f6b3b0f"
+            "url": "https://raw.githubusercontent.com/ds54e/zams/659f8fa23b671a952e43a9d52d1b356517cf71eb/crates/zams-osdi/pdk/prepare_bsim4_ecl.py",
+            "sha256": "74f4385c231b9e24d8cef825f23b6047675c3a660c47c53ef07cf3acfaf18a65"
           },
           {
             "name": "bsim4_ecl.sha256",
             "spdx_license": "ECL-2.0",
             "source_note": "Pins 19 UC Berkeley BSIM4 4.8.3 C files in ngspice-47.tar.gz, each carrying ECL-2.0.",
-            "url": "https://raw.githubusercontent.com/ds54e/zams/c91780dcff2d62960d22d1c369f28dad36402a98/crates/zams-osdi/pdk/bsim4_ecl.sha256",
+            "url": "https://raw.githubusercontent.com/ds54e/zams/659f8fa23b671a952e43a9d52d1b356517cf71eb/crates/zams-osdi/pdk/bsim4_ecl.sha256",
             "sha256": "90e5ea040d9210c0586a30fb2aa6d155d8f5fa83997ec8b2ae32eb9943a14c24"
           },
           {
             "name": "osdi.h",
             "spdx_license": "MPL-2.0",
             "source_note": "OpenVAF-Reloaded v24.0.2mob osdi_0_4.h interface header per ds54e/zams THIRD_PARTY_NOTICES.md.",
-            "url": "https://raw.githubusercontent.com/ds54e/zams/c91780dcff2d62960d22d1c369f28dad36402a98/crates/zams-osdi/tests/osdi_mock/osdi_0_4.h",
+            "url": "https://raw.githubusercontent.com/ds54e/zams/659f8fa23b671a952e43a9d52d1b356517cf71eb/crates/zams-osdi/tests/osdi_mock/osdi_0_4.h",
             "sha256": "0f3eeb9ef3c9f0bea9b3c59f34c632555e2367f6e28722e219d8c3f1d655a16f"
           }
         ]
@@ -86,7 +88,7 @@
     "ohmic": {
       "status": "CONTAINER_PINNED",
       "adapter_dir": "simulators/ohmic",
-      "note": "Ohmic v0.2.0+96 ca8567ad (-d ngspice-hs -j <threads>, see simulators/ohmic/Dockerfile)."
+      "note": "Ohmic 0.3.0 f6d1496e (-d ngspice-hs -j <threads>, see simulators/ohmic/Dockerfile)."
     },
     "sansho": {
       "status": "CONTAINER_PINNED",

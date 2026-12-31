@@ -11,7 +11,7 @@ ARG RUST_VERSION=1.101.0
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile minimal
 
-ARG OHMIC_COMMIT=ca8567adedfcacdaf7667a21860a97c9c973ee37
+ARG OHMIC_COMMIT=f6d1496e70d8dc3eb6afe29ed7b9b03530090b4a
 WORKDIR /src
 RUN git init -q ohmic && git -C ohmic fetch --depth=1 https://github.com/CyberdyneCorp/ohmic.git "${OHMIC_COMMIT}" \
     && git -C ohmic checkout -q FETCH_HEAD \
