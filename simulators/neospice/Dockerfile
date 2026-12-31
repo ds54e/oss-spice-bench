@@ -20,8 +20,8 @@ RUN git init -q neospice \
        -DCMAKE_BUILD_TYPE=Release \
        -DCMAKE_C_COMPILER=gcc-14 \
        -DCMAKE_CXX_COMPILER=g++-14 \
-       -DCMAKE_C_FLAGS="-march=native" \
-       -DCMAKE_CXX_FLAGS="-march=native" \
+       -DCMAKE_C_FLAGS="-march=native -g0" \
+       -DCMAKE_CXX_FLAGS="-march=native -g0" \
        -DNEOSPICE_BUILD_TESTS=OFF \
        -DNEOSPICE_BUILD_CLI=ON \
     && cmake --build build -j 4 \

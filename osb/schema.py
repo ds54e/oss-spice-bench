@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""osb/3 fail-closed schemas, orthogonal version IDs, and deterministic hashing."""
+"""osb/3 fail-closed schemas, strict JSON helpers, orthogonal version IDs, and deterministic hashing."""
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,7 @@ ALLOWED_ROW_STATUSES = frozenset({
     "PARSE_UNSUPPORTED",
     "QUARANTINED_STEP0",
     "ORACLE_INELIGIBLE",
+    "CANARY_DISQUALIFIED",
     "INFRA_ERROR",
 })
 
@@ -50,8 +53,36 @@ ORTHOGONAL_VERSION_KEYS = (
 )
 
 
+def is_valid_nonneg_number(x: Any) -> bool:
+    """Return True iff x is a finite non-negative non-bool int/float."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and float(x) >= 0.0
+
+
+def is_valid_pos_number(x: Any) -> bool:
+    """Return True iff x is a finite strictly-positive non-bool int/float."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and float(x) > 0.0
+
+
 def canonical_json(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+
+
+def _reject_constant(val: str) -> Any:
+    raise ValueError(f"non-standard JSON constant rejected: {val!r}")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f"duplicate JSON object key rejected: {k!r}")
+        out[k] = v
+    return out
+
+
+def strict_json_loads(text: str) -> Any:
+    """Fail-closed JSON parser rejecting NaN/Infinity and duplicate object keys."""
+    return json.loads(text, parse_constant=_reject_constant, object_pairs_hook=_reject_duplicate_keys)
 
 
 def sha256_canonical(obj: Any) -> str:
@@ -135,7 +166,7 @@ def validate_ledger_entry(entry: dict[str, Any]) -> None:
     p0 = entry.get("phase0") or {}
     require(p0.get("floor_oracle") != "zams", f"{cid}: Zams is forbidden as floor_oracle")
     scale_count = p0.get("horizon_adjustments", 0)
-    require(isinstance(scale_count, int) and 0 <= scale_count <= 1,
+    require(isinstance(scale_count, int) and not isinstance(scale_count, bool) and 0 <= scale_count <= 1,
             f"{cid}: Phase 0 allows at most 1 stop_s horizon adjustment")
 
     p1 = entry.get("phase1") or {}
@@ -150,13 +181,99 @@ def load_ledger(path: Path) -> list[dict[str, Any]]:
         s = raw.strip()
         if not s:
             continue
-        rec = json.loads(s)
+        rec = strict_json_loads(s)
         validate_ledger_entry(rec)
         if rec["id"] in seen:
             raise ValueError(f"{path}:{lineno}: duplicate candidate id {rec['id']!r}")
         seen.add(rec["id"])
         entries.append(rec)
     return entries
+
+
+def load_oracle_registry(path: Path) -> dict[str, dict[str, Any]]:
+    """Load frozen oracle_versions.toml and enforce Zero-Zams."""
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    oracles = data.get("oracles")
+    require(isinstance(oracles, dict) and bool(oracles), f"{path}: missing [oracles] registry")
+    require("zams" not in {k.lower() for k in oracles}, f"{path}: Zams forbidden in oracle registry")
+    out: dict[str, dict[str, Any]] = {}
+    for oid, info in oracles.items():
+        require(isinstance(info, dict), f"{path}: invalid oracle record {oid!r}")
+        backend = info.get("backend")
+        require(isinstance(backend, str) and bool(backend.strip()), f"{path}: oracle {oid!r} missing backend")
+        out[oid] = dict(info)
+    return out
+
+
+def load_ledger_with_phase1(
+    ledger_path: Path,
+    phase1_path: Path | None = None,
+    oracle_registry_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Join immutable candidate_ledger.jsonl with sidecar phase1_evidence.jsonl by (id, deck_sha256)."""
+    entries = load_ledger(ledger_path)
+    if phase1_path is None:
+        return entries
+
+    registry = load_oracle_registry(oracle_registry_path) if oracle_registry_path is not None else None
+    p1_by_id: dict[str, dict[str, Any]] = {}
+    for lineno, raw in enumerate(phase1_path.read_text(encoding="utf-8").splitlines(), 1):
+        s = raw.strip()
+        if not s:
+            continue
+        rec = strict_json_loads(s)
+        cid = rec.get("id")
+        require(isinstance(cid, str) and bool(cid), f"{phase1_path}:{lineno}: missing candidate id")
+        require(cid not in p1_by_id, f"{phase1_path}:{lineno}: duplicate phase1 record for {cid!r}")
+        p1_by_id[cid] = rec
+
+    ledger_ids = {e["id"] for e in entries}
+    extra_ids = sorted(set(p1_by_id) - ledger_ids)
+    require(not extra_ids, f"phase1 sidecar contains unknown candidate ids: {extra_ids}")
+
+    merged: list[dict[str, Any]] = []
+    for e in entries:
+        ec = dict(e)
+        cid = ec["id"]
+        if ec.get("static_rejected"):
+            if cid in p1_by_id:
+                rec = p1_by_id[cid]
+                require(rec.get("deck_sha256") == ec["deck_sha256"],
+                        f"phase1 sidecar deck_sha256 mismatch for static_rejected {cid!r}")
+                require(rec.get("status") == "STATIC_REJECTED" and not (rec.get("oracles") or {}),
+                        f"static_rejected candidate {cid!r} must not carry Phase 1 oracle runs")
+            merged.append(ec)
+            continue
+
+        require(cid in p1_by_id, f"phase1 sidecar missing active candidate {cid!r}")
+        rec = p1_by_id[cid]
+        require(rec.get("deck_sha256") == ec["deck_sha256"],
+                f"phase1 sidecar deck_sha256 mismatch for {cid!r}: {rec.get('deck_sha256')} != {ec['deck_sha256']}")
+
+        raw_oracles = rec.get("oracles")
+        require(isinstance(raw_oracles, dict), f"phase1 sidecar {cid!r}: missing oracles dict")
+        require("zams" not in {k.lower() for k in raw_oracles}, f"phase1 sidecar {cid!r}: Zams forbidden")
+
+        norm_oracles: dict[str, dict[str, Any]] = {}
+        for oid, oinfo in raw_oracles.items():
+            require(isinstance(oinfo, dict), f"phase1 sidecar {cid!r}: invalid oracle entry {oid!r}")
+            if registry is not None:
+                require(oid in registry, f"phase1 sidecar {cid!r}: unregistered oracle {oid!r}")
+                backend = registry[oid]["backend"]
+            else:
+                backend = str(oinfo.get("backend") or oid)
+            norm_oracles[oid] = {**oinfo, "backend": backend}
+
+        pw = rec.get("pairwise_max_q")
+        require(isinstance(pw, dict), f"phase1 sidecar {cid!r}: missing pairwise_max_q dict")
+        ec["phase1"] = {
+            "oracles": norm_oracles,
+            "pairwise_max_q": dict(pw),
+        }
+        validate_ledger_entry(ec)
+        merged.append(ec)
+
+    return merged
 
 
 def validate_temporal_lock(adapter_commit_ts: dict[str, int], ledger_lock_ts: int) -> None:

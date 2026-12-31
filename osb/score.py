@@ -8,7 +8,7 @@ import statistics
 from typing import Any
 
 from . import DOLAN_MORE_TAUS, HOST_SPREAD_MAX, ORACLE_AGREE_MAX_FRACTION, OSB_BUCKETS
-from .schema import require, upstream_tiebreak_hash
+from .schema import is_valid_nonneg_number, is_valid_pos_number, require, upstream_tiebreak_hash
 
 
 def evaluate_oracle_consensus(
@@ -44,13 +44,17 @@ def evaluate_oracle_consensus(
     for i, a in enumerate(converged):
         for b in converged[i + 1:]:
             key = f"{a}|{b}"
-            if key not in pairwise_max_q:
-                key_rev = f"{b}|{a}"
-                require(key_rev in pairwise_max_q, f"missing pairwise oracle comparison for {a} vs {b}")
-                q = float(pairwise_max_q[key_rev])
-            else:
-                q = float(pairwise_max_q[key])
-            if not math.isfinite(q) or q > agree_limit:
+            key_rev = f"{b}|{a}"
+            has_fwd = key in pairwise_max_q
+            has_rev = key_rev in pairwise_max_q
+            require(not (has_fwd and has_rev),
+                    f"duplicate unordered pairwise oracle keys for {a} vs {b}: both {key!r} and {key_rev!r} present")
+            require(has_fwd or has_rev, f"missing pairwise oracle comparison for {a} vs {b}")
+            raw_q = pairwise_max_q[key] if has_fwd else pairwise_max_q[key_rev]
+            require(is_valid_nonneg_number(raw_q),
+                    f"invalid pairwise oracle max_q for {a} vs {b}: {raw_q!r} (must be finite non-negative non-bool)")
+            q = float(raw_q)
+            if q > agree_limit:
                 disputes.append({"pair": [a, b], "max_q": q})
 
     if disputes:
@@ -190,14 +194,21 @@ def self_excluded_voters(agreeing_oracles: list[str], engine_id: str) -> list[st
     return [o for o in agreeing_oracles if o != engine_id]
 
 
-def worst_case_accuracy_q(per_oracle_q: dict[str, float], voters: list[str]) -> float | None:
-    """Worst-case normalized accuracy error q_{e,d} across ALL agreeing non-self oracles."""
-    if not voters:
+def worst_case_accuracy_q(per_oracle_q: dict[str, Any], voters: list[str]) -> float | None:
+    """Worst-case normalized accuracy error q_{e,d} across ALL agreeing non-self oracles.
+
+    Returns None if voters is empty OR any voter's q is missing/None/bool/negative/non-finite.
+    """
+    if not voters or not isinstance(per_oracle_q, dict):
         return None
     vals = []
     for o in voters:
-        require(o in per_oracle_q, f"missing accuracy score against accredited voter {o!r}")
-        vals.append(float(per_oracle_q[o]))
+        if o not in per_oracle_q:
+            return None
+        v = per_oracle_q[o]
+        if not is_valid_nonneg_number(v):
+            return None
+        vals.append(float(v))
     return max(vals)
 
 
@@ -220,10 +231,16 @@ def normalize_cross_vm_timings(
         d = blk["deck_id"]
         eng = blk["engine_id"]
         vm = blk["vm_id"]
-        ng_ws = [float(x) for x in blk["anchor_walls_s"]]
-        e_ws = [float(x) for x in blk["contestant_walls_s"]]
-        require(len(ng_ws) == len(e_ws) and len(ng_ws) >= 4,
+        raw_ng = blk["anchor_walls_s"]
+        raw_e = blk["contestant_walls_s"]
+        require(len(raw_ng) == len(raw_e) and len(raw_ng) >= 4,
                 f"invalid paired block for ({eng}, {d}) on {vm}: need >=4 paired repeats")
+        require(all(is_valid_pos_number(x) for x in raw_ng),
+                f"non-positive or invalid anchor wall_s in ({eng}, {d}) on {vm}")
+        require(all(is_valid_pos_number(x) for x in raw_e),
+                f"non-positive or invalid contestant wall_s in ({eng}, {d}) on {vm}")
+        ng_ws = [float(x) for x in raw_ng]
+        e_ws = [float(x) for x in raw_e]
         a_vd = statistics.median(ng_ws)
         anchor_vm_medians.setdefault(d, {})[vm] = a_vd
         pair_ratios = [ew / aw for ew, aw in zip(e_ws, ng_ws)]
@@ -240,6 +257,7 @@ def normalize_cross_vm_timings(
             "A_d_s": a_d,
             "spread": spread,
             "vm_count": len(vals),
+            "single_vm_note": len(vals) == 1,
             "status": status,
             "vm_medians": vm_map,
         }
