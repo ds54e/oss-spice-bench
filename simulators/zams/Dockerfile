@@ -1,18 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
-# Zams container recipe (v0.2-r1 pins public stable release v0.75.0, All-Native source build).
+# v0.3 Zams container recipe (v0.76.0 All-Native source build + uniform gcc-14 OSDI).
 # Reproducibly builds Zams from 40-char tag commit with -C target-cpu=native and builds
-# ECL-2.0 bsim4_ecl.osdi (--march native) from SHA-256-pinned sources.
+# ECL-2.0 bsim4_ecl.osdi (--march native) using gcc-14 from SHA-256-pinned sources.
 FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl gcc g++ libc6-dev pkg-config make python3 git binutils \
+    ca-certificates curl gcc-14 g++-14 libc6-dev pkg-config make python3 git binutils \
+    && ln -sf /usr/bin/gcc-14 /usr/local/bin/gcc \
+    && ln -sf /usr/bin/gcc-14 /usr/local/bin/cc \
+    && ln -sf /usr/bin/g++-14 /usr/local/bin/g++ \
+    && ln -sf /usr/bin/g++-14 /usr/local/bin/c++ \
     && rm -rf /var/lib/apt/lists/*
+ENV CC=gcc-14 CXX=g++-14
 
 ARG RUST_VERSION=1.101.0
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile minimal
 
-ARG ZAMS_TAG=v0.75.0
-ARG ZAMS_COMMIT=659f8fa23b671a952e43a9d52d1b356517cf71eb
+ARG ZAMS_TAG=v0.76.0
+ARG ZAMS_COMMIT=091d430af9ecf669f333b6307b5bf2f0da2e0314
 WORKDIR /build
 RUN git init -q zams-src \
     && git -C zams-src -c fetch.fsckObjects=true fetch --depth=1 --no-tags https://github.com/ds54e/zams.git "${ZAMS_COMMIT}" \
@@ -33,6 +38,6 @@ RUN git init -q zams-src \
     && test -s /usr/local/lib/bsim4_ecl.osdi \
     && rm -rf /build/zams-src /build/osdi_build /build/osdi_src /usr/local/cargo/registry /usr/local/cargo/git
 COPY run /usr/local/bin/osb-adapter-run
-RUN chmod +x /usr/local/bin/osb-adapter-run && zams --version
+RUN chmod +x /usr/local/bin/osb-adapter-run && zams --version && gcc --version | head -n1
 ENV PDK_ROOT=/pdk PDK=sky130A
 ENTRYPOINT ["/usr/local/bin/osb-adapter-run"]

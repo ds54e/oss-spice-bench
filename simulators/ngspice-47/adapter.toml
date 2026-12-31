@@ -1,8 +1,26 @@
 # SPDX-License-Identifier: Apache-2.0
 engine_id = "ngspice-47"
-adapter_version = "v0.1.2-ngspice-47"
+adapter_version = "v0.3.0-ngspice-47"
 license_engine = "BSD-3-Clause"
+spdx_license = "BSD-3-Clause"
 model_backend = "builtin_c_bsim4_plus_osdi"
 supports_threads = [1, 4, 8]
 supports_pdks = ["sky130A", "ihp-sg13g2"]
-notes = "Frozen v1.x benchmark anchor (KLU + OpenMP). ngspice-48+ enters as a separate contestant."
+upstream_repo = "https://sourceforge.net/projects/ngspice/"
+pinned_tag = "47"
+pinned_commit = "894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f"
+build_mode = "source_native"
+notes = "v0.3 benchmark anchor (KLU + OpenMP, uniform gcc-14 -march=native)."
+
+[profiles.default]
+flags = []
+
+[profiles.core_recommended]
+flags = ["--setting", "klu-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "ngspice 47 manual: option klu + reltol=1e-4 (KLU + OpenMP 8T)"
+
+[profiles.large_recommended]
+flags = ["--setting", "klu-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "ngspice 47 manual: option klu + reltol=1e-4 (KLU + OpenMP 8T)"

@@ -1,9 +1,26 @@
 # SPDX-License-Identifier: Apache-2.0
 engine_id = "sansho"
-adapter_version = "v0.2.0-sansho"
+adapter_version = "v0.3.0-sansho"
 repo = "https://github.com/hayatree/sansho"
+upstream_repo = "https://github.com/hayatree/sansho"
+pinned_tag = "v0.1.0"
 pinned_commit = "6a93cecef9ce58c2f6b47f8260b5bef57763fd32"
 license_engine = "MIT OR Apache-2.0"
+spdx_license = "Apache-2.0"
 model_backend = "builtin_rust_bsim4"
 supports_threads = [1, 4, 8]
 supports_pdks = ["sky130A"]
+build_mode = "source_native"
+
+[profiles.default]
+flags = []
+
+[profiles.core_recommended]
+flags = ["--setting", "reltol-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "sansho --help: SPICE .option reltol=1e-4"
+
+[profiles.large_recommended]
+flags = ["--setting", "reltol-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "sansho --help: SPICE .option reltol=1e-4"

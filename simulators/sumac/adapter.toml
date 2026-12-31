@@ -1,10 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 engine_id = "sumac"
-adapter_version = "v0.3.0-sumac-tier2"
+adapter_version = "v0.3.0-sumac"
 repo = "https://github.com/analogjedi/sumac-sim"
+upstream_repo = "https://github.com/analogjedi/sumac-sim"
+pinned_tag = "v0.1.1"
 pinned_commit = "6195b1ab88ca44b672f10df7def5c07f0d4798fa"
 license_engine = "MPL-2.0"
+spdx_license = "MPL-2.0"
 model_backend = "builtin_rust_bsim4"
 supports_threads = [1, 4, 8]
 supports_pdks = ["sky130A"]
-notes = "SKY130-only Tier-2 contestant (no Verilog-A / no PSP103)."
+build_mode = "source_native"
+notes = "SKY130 contestant (native Rust BSIM4 + multi-threaded solver, gcc-14 + Rust 1.101.0 -C target-cpu=native)."
+
+[profiles.default]
+flags = []
+
+[profiles.core_recommended]
+flags = ["--setting", "gear-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "sumac --help: SPICE .option method=gear reltol=1e-4"
+
+[profiles.large_recommended]
+flags = ["--setting", "gear-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "sumac --help: SPICE .option method=gear reltol=1e-4"

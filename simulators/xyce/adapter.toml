@@ -1,10 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 engine_id = "xyce"
-adapter_version = "v0.2.0-xyce-mpi-sky130"
+adapter_version = "v0.3.0-xyce-mpi-sky130"
 repo = "https://github.com/Xyce/Xyce"
+upstream_repo = "https://github.com/Xyce/Xyce"
 pinned_tag = "Release-7.10.0"
+pinned_commit = "a592a42ae7472151d1c8e3bca0ca62d27476f2f3"
 license_engine = "GPL-3.0-only"
+spdx_license = "GPL-3.0-only"
 model_backend = "builtin_cpp_bsim4"
 supports_threads = [1, 4, 8]
 supports_pdks = ["sky130A"]
-notes = "Pure-OSS MPI (OpenMPI + Trilinos 14.4.0 Zoltan PHG + OpenBLAS + SuiteSparse/AMD); ZERO ParMETIS/METIS/MKL/NICSLU/RAD/NONFREE; NO ADMS in v0.2."
+build_mode = "source_native"
+notes = "Pure-OSS MPI (OpenMPI + Trilinos 14.4.0 Zoltan PHG + OpenBLAS + SuiteSparse/AMD, gcc-14 -march=native); ZERO ParMETIS/METIS/MKL/NICSLU/RAD/NONFREE."
+
+[profiles.default]
+flags = []
+
+[profiles.core_recommended]
+flags = ["--setting", "reltol-1e-4-np1"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "Xyce Reference Guide: .options timeint reltol=1e-4 (1 MPI rank for <10k unknowns)"
+
+[profiles.large_recommended]
+flags = ["--setting", "reltol-1e-4-np8"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "Xyce Parallel Guide: mpirun -np 8 + .options timeint reltol=1e-4 (AztecOO for >=10k unknowns)"

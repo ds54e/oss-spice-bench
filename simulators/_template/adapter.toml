@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# Template for adding a new Pure-OSS simulator adapter to oss-spice-bench (osb/3).
+engine_id = "my-engine"
+spdx_license = "MIT"
+upstream_repo = "https://github.com/org/my-engine"
+pinned_tag = "v1.0.0"
+pinned_commit = "0000000000000000000000000000000000000000"
+build_mode = "source_native"
+
+[profiles.default]
+flags = []
+
+[profiles.core_recommended]
+flags = ["--setting", "reltol-1e-4"]
+profile_origin = "upstream_maintainer_pr"
+help_doc_ref = "my-engine --help (must cite public documented flags at pinned_tag)"
+
+[profiles.large_recommended]
+flags = ["--setting", "reltol-1e-4"]
+profile_origin = "upstream_maintainer_pr"
+help_doc_ref = "my-engine --help (must cite public documented flags at pinned_tag)"

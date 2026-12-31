@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""v0.3 neospice container adapter (os.execvp preserves POSIX signals)."""
+import argparse
+import os
+from pathlib import Path
+
+ALLOWED_SETTINGS = {
+    "default": [],
+    "reltol-1e-4": ["--reltol", "1e-4"],
+    "gear-1e-4": ["--method", "gear", "--reltol", "1e-4"],
+}
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--deck", type=Path, required=True)
+    p.add_argument("--raw", type=Path, required=True)
+    p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--setting", default="default")
+    args = p.parse_args()
+
+    key = (args.setting or "default").strip().lower()
+    if key not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported neospice setting {args.setting!r}")
+
+    deck_path = args.deck
+    if key != "default":
+        opts = []
+        if "gear" in key:
+            opts.append("method=gear")
+        if "1e-4" in key:
+            opts.append("reltol=1e-4")
+        patched = args.raw.with_suffix(".deck.sp")
+        txt = deck_path.read_text(encoding="utf-8", errors="replace")
+        # Inject standard SPICE .option immediately before .end
+        lines = txt.splitlines()
+        out_lines = []
+        inserted = False
+        for ln in lines:
+            if not inserted and ln.strip().lower() == ".end":
+                out_lines.append(".option " + " ".join(opts))
+                inserted = True
+            out_lines.append(ln)
+        if not inserted:
+            out_lines.append(".option " + " ".join(opts))
+        patched.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        deck_path = patched
+
+    os.environ["OMP_NUM_THREADS"] = str(args.threads)
+    argv = ["neospice", str(deck_path), "-o", str(args.raw), "--set", "wnflag=1"]
+    os.execvp("neospice", argv)
+
+
+if __name__ == "__main__":
+    main()

@@ -130,7 +130,15 @@ class V02RunnerIntegrationTests(unittest.TestCase):
         m["schema_version"] = "oss-spice-bench.manifest/2"
         m["manifest_tag"] = "manifest-freeze-v0.2"
         m["accuracy_gates"] = dict(v2.ACCURACY_GATES_V02)
-        m["simulators"]["zams"]["osdi"] = json.loads((ROOT / "manifest_v02.json").read_bytes())["simulators"]["zams"]["osdi"]
+        osdi_cfg = json.loads((ROOT / "manifest_v02.json").read_bytes())["simulators"]["zams"]["osdi"]
+        zdf = (ROOT / "simulators/zams/Dockerfile").read_text()
+        m_rev = re.search(r"(?:rev=|ZAMS_COMMIT=)([0-9a-f]{40})", zdf)
+        if m_rev and m_rev.group(1) != osdi_cfg["commit"]:
+            old_rev = osdi_cfg["commit"]
+            osdi_cfg["commit"] = m_rev.group(1)
+            for inp in osdi_cfg["inputs"]:
+                inp["url"] = inp["url"].replace(old_rev, m_rev.group(1))
+        m["simulators"]["zams"]["osdi"] = osdi_cfg
         for i, d in enumerate(m["cohorts"]["cohort_b_unseen"]):
             d["id"] = f"v02-unseen-{i}"
             d["repository"] = f"https://github.com/v02org{i}/unseen-repo-{i}"

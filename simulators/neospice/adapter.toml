@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "neospice"
+adapter_version = "v0.3.0-neospice"
+repo = "https://github.com/razorback16/neospice"
+upstream_repo = "https://github.com/razorback16/neospice"
+pinned_tag = "v0.3.0"
+pinned_commit = "9b306f546d189b77a8a42e5bed6ea802ab422749"
+license_engine = "MIT"
+spdx_license = "MIT"
+model_backend = "builtin_cpp_bsim4"
+supports_threads = [1, 4, 8]
+supports_pdks = ["sky130A"]
+build_mode = "source_native"
+notes = "Pure-OSS C++20 SPICE engine (gcc-14 -march=native, upstream -ffp-contract=off)."
+
+[profiles.default]
+flags = []
+
+[profiles.core_recommended]
+flags = ["--setting", "reltol-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "neospice CLI --set wnflag=1 + SPICE .option reltol=1e-4 (docs/building.md)"
+
+[profiles.large_recommended]
+flags = ["--setting", "reltol-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "neospice CLI --set wnflag=1 + SPICE .option reltol=1e-4 (docs/building.md)"
