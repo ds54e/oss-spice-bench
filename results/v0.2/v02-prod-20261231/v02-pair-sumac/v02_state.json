@@ -1,0 +1,140 @@
+{
+  "active_pair_ids": {},
+  "admissions": {
+    "analog-compute-rc-pex": "TIMED_CORE",
+    "automx-cim-rc-pex": "SMOKE",
+    "fdda-cmfb-rc-pex": "SMOKE",
+    "jku-adc-bridge": "TIMED_CORE",
+    "jku-cdac-12b-pex": "TIMED_CORE",
+    "og-ldo-c-pex": "TIMED_CORE",
+    "openram-1k-sram": "INELIGIBLE",
+    "tt06-555-timer-rc-pex": "TIMED_CORE",
+    "tt09-tdc-rc-pex": "TIMED_CORE"
+  },
+  "anchor_walls_8t": {
+    "analog-compute-rc-pex": 20.085914816,
+    "automx-cim-rc-pex": 5.666770575,
+    "fdda-cmfb-rc-pex": 4.569462981,
+    "jku-adc-bridge": 111.498815826,
+    "jku-cdac-12b-pex": 66.99971831,
+    "og-ldo-c-pex": 14.398812091,
+    "tt06-555-timer-rc-pex": 12.602116602,
+    "tt09-tdc-rc-pex": 67.580455152
+  },
+  "boot_id": "341dc044-e926-4d20-93a9-d01151a1d892",
+  "completed_blocks": {
+    "jku-cdac-12b-pex|sumac|1": {
+      "outcome": "OK",
+      "pair_id": "70da82731703b5a5"
+    },
+    "og-ldo-c-pex|sumac|1": {
+      "outcome": "OK",
+      "pair_id": "ccef542cf87c0471"
+    },
+    "tt06-555-timer-rc-pex|sumac|1": {
+      "outcome": "OK",
+      "pair_id": "2239ba700fcb0214"
+    },
+    "tt09-tdc-rc-pex|sumac|1": {
+      "outcome": "OK",
+      "pair_id": "d8955ca7017296c4"
+    }
+  },
+  "deck_categories": {
+    "jku-adc-bridge": "COMPAT",
+    "openram-1k-sram": "STRESS"
+  },
+  "deck_cohorts": {
+    "analog-compute-rc-pex": "UNSEEN",
+    "automx-cim-rc-pex": "UNSEEN",
+    "fdda-cmfb-rc-pex": "UNSEEN",
+    "jku-adc-bridge": "KNOWN",
+    "jku-cdac-12b-pex": "KNOWN",
+    "og-ldo-c-pex": "KNOWN",
+    "openram-1k-sram": "KNOWN",
+    "tt06-555-timer-rc-pex": "UNSEEN",
+    "tt09-tdc-rc-pex": "KNOWN"
+  },
+  "deck_oracle_status": {
+    "jku-cdac-12b-pex": "DUAL_ORACLE_VERIFIED",
+    "og-ldo-c-pex": "DUAL_ORACLE_VERIFIED",
+    "tt09-tdc-rc-pex": "DUAL_ORACLE_VERIFIED"
+  },
+  "deck_tmax_s": {
+    "analog-compute-rc-pex": 2e-06,
+    "automx-cim-rc-pex": 2e-11,
+    "fdda-cmfb-rc-pex": 5e-08,
+    "jku-adc-bridge": 1e-10,
+    "jku-cdac-12b-pex": 5e-10,
+    "og-ldo-c-pex": 2.5e-08,
+    "openram-1k-sram": 5e-11,
+    "tt06-555-timer-rc-pex": 1e-07,
+    "tt09-tdc-rc-pex": 5e-11
+  },
+  "deck_tracks": {
+    "analog-compute-rc-pex": "core",
+    "automx-cim-rc-pex": "core",
+    "fdda-cmfb-rc-pex": "core",
+    "jku-adc-bridge": "stress_compat",
+    "jku-cdac-12b-pex": "core",
+    "og-ldo-c-pex": "core",
+    "openram-1k-sram": "stress_compat",
+    "tt06-555-timer-rc-pex": "core",
+    "tt09-tdc-rc-pex": "core"
+  },
+  "default_slots": {
+    "ngspice-47": "klu-1e-3",
+    "sumac": "default"
+  },
+  "disputed_decks": [
+    "openram-1k-sram"
+  ],
+  "engine_highz_failed": {},
+  "fd_oracle_disputed": [],
+  "instance_id": "i-0760bc8068f17dc27",
+  "manifest_sha256": "c47d003a3e08be88c1a1ade4fc02fa379ed61cfe2c27b043356c9a4bed8081c3",
+  "page2_tmax_diag": [],
+  "page2_xyce_tight_diag": {},
+  "ref_basis_sha256": "02a7d6449ae8a8a79ebc5480c86a25944be6fffe86cb47d81ef61bd18883baa5",
+  "run_id": "v02-pair-sumac",
+  "selection_origin": "author-selected (local KNOWN, no external RFC; open PR window)",
+  "selections": {
+    "ngspice-47": {
+      "qualified": true,
+      "setting": "klu-1e-4",
+      "status": "ANCHOR"
+    },
+    "sumac": {
+      "p_max": 3,
+      "pass_decks": [
+        "jku-cdac-12b-pex",
+        "og-ldo-c-pex",
+        "tt09-tdc-rc-pex"
+      ],
+      "qualified": true,
+      "setting": "gear-1e-4",
+      "slot_index": 0,
+      "stage1_geomean_s": 15.889482838950135,
+      "status": "QUALIFIED"
+    }
+  },
+  "slot_metadata": {},
+  "slots_by_engine": {
+    "ngspice-47": [
+      "klu-1e-4"
+    ],
+    "sumac": [
+      "gear-1e-4"
+    ]
+  },
+  "slots_sha256": "4a5442f2b4ffc00636fe4e30d3ec58b8be74eb310f2fc51e767309fb976f3ca4",
+  "stage1_status": {
+    "sumac|gear-1e-4|jku-cdac-12b-pex": "PASS",
+    "sumac|gear-1e-4|og-ldo-c-pex": "PASS",
+    "sumac|gear-1e-4|tt09-tdc-rc-pex": "PASS"
+  },
+  "step0_quarantined": {
+    "sumac|default|jku-adc-bridge": "passive Step-0 failed (default): res_generic_po",
+    "sumac|gear-1e-4|jku-adc-bridge": "passive Step-0 failed (gear-1e-4): res_generic_po"
+  }
+}

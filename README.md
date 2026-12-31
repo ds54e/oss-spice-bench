@@ -1,16 +1,18 @@
 The Zams author maintains this benchmark with AI assistance and uses public releases. The author reruns reproducible configuration proposals on AWS `c8a.2xlarge` / `m8a.2xlarge` and publishes the results regardless of which simulator is faster.
 
-# oss-spice-bench v0.1
+# oss-spice-bench
 
 > Reproducible end-to-end wall-clock and accuracy benchmarks for open-source SPICE simulators on real OpenPDK circuits.
 
-The [roadmap](ROADMAP.md) covers the official scoreboard, licensing policy and release milestones through v0.3. See [docs/COMPATIBILITY_NOTES.md](docs/COMPATIBILITY_NOTES.md) for unmodified SKY130A PDK compatibility notes and pre-freeze methodology disclosures.
+- **Latest published results (`v0.2`, 6 SKY130 engines on AWS `c8a.2xlarge`)**: [results/v0.2/SUMMARY.md](results/v0.2/SUMMARY.md) (frozen tag `manifest-freeze-v0.2.1` / `results-v0.2`).
+- **Historical `v0.1` results (`ngspice-47` vs `Zams v0.61.0`)**: [results/v0.1/SUMMARY.md](results/v0.1/SUMMARY.md) (`results-v0.1`).
+- The [roadmap](ROADMAP.md) covers the `results-v0.2-r1` All-Native refresh, licensing policy, and the `v0.3+` clean-slate All-Open architecture (`m8a.2xlarge`, `gcc-14`, Multi-Oracle + Dolan–Moré, Large/Scaling, IHP SG13G2, Multi-Analysis, PVT/MC). See [docs/COMPATIBILITY_NOTES.md](docs/COMPATIBILITY_NOTES.md) for unmodified SKY130A PDK compatibility notes and pre-freeze methodology disclosures.
 
 ## Scope: Open-Source Simulators Only
 
 `oss-spice-bench` runs identical OpenPDK circuits across installed open-source SPICE simulators and records status, end-to-end wall-clock time, memory, and accuracy against a stated reference—not a single-winner leaderboard, and results apply only to the listed decks, versions, and hardware. Every benchmarked simulator must be released under an **OSI-approved open-source license** and be reproducibly fetchable or buildable in a clean public container. Proprietary simulators—including commercial EDA tools and closed-source freeware—are intentionally out of scope, and their license terms may restrict publishing benchmarks. Contributions containing proprietary simulator timings (named or anonymized), proprietary-derived reference waveforms, or NDA/confidential PDK or model files will not be accepted.
 
-**SKY130 decks where ngspice takes >= 10s.** This repository contains the benchmark harness and the frozen six-deck v0.1 manifest. There are no performance claims yet. [SPEC_V01.md](SPEC_V01.md) defines the protocol. The harness, schemas and original stimuli use [Apache-2.0](LICENSE). Published result tables use CC-BY-4.0. Upstream assets retain their own licenses. Never commit third-party decks, PDK files, binaries or generated images. Publish the Dockerfile only. Never distribute a prebuilt container containing GPL tools.
+**SKY130 decks where ngspice takes >= 10s.** This repository contains the benchmark harness, frozen manifests (`manifest.json` for `v0.1`, `manifest_v02.json` for `v0.2`), and verbatim AWS publication results under `results/`. [SPEC_V01.md](SPEC_V01.md) defines the v0.1 base protocol. The harness, schemas and original stimuli use [Apache-2.0](LICENSE). Published result tables use CC-BY-4.0. Upstream assets retain their own licenses. Never commit third-party decks, PDK files, binaries or generated images. Publish the Dockerfile only. Never distribute a prebuilt container containing GPL tools.
 
 ## Offline quickstart
 

@@ -2,209 +2,135 @@
 
 # oss-spice-bench roadmap
 
-All four parties unanimously approved this sequence (`4/4 LOCK`). Each milestone
-lists the work and evidence required for release. The [v0.1 specification](SPEC_V01.md)
-defines the base protocol; canonical v0.1 results (`ngspice-47` vs `Zams v0.61.0`)
-are published under [`results-v0.1`](results/v0.1/SUMMARY.md).
+All four parties unanimously approved this roadmap (`4/4 LOCK`). Published releases (`results-v0.1`, `results-v0.2`) remain permanently immutable Git archives:
 
-## Permanent scope
+- **v0.1 (`results-v0.1`)**: [`results/v0.1/SUMMARY.md`](results/v0.1/SUMMARY.md) (`ngspice-47` vs `Zams v0.61.0`, `manifest-freeze-v0.1`).
+- **v0.2 (`results-v0.2`)**: [`results/v0.2/SUMMARY.md`](results/v0.2/SUMMARY.md) (6-engine SKY130 scoreboard: `ngspice-47`, `Sumac v0.1.1`, `Xyce 7.10.0`, `Ohmic v0.2.0+96`, `Sansho v0.1.0`, `Zams v0.70.0`, `manifest-freeze-v0.2.1`).
 
-**Pure OSS, Linux x86_64, CPU only.** The official public, reproducible scoreboard
-runs on AWS `c8a.2xlarge` with 8 vCPUs, 16 GiB RAM and `MemoryMax=12G`. Assert
-`SwapTotal == 0` before running `calib.c` and before timed runs.
+## Strategic philosophy (`v0.3+`)
 
-[ds54e/zams](https://github.com/ds54e/zams) handles heavy local stress tests on
-a GPU desktop under WSL2. These include SKY130_SAR-ADC1 (18.78 MB RC-PEX and
-3 µs C-PEX), GPU tests, `GF180MCU`, `d_cosim` AMS co-sim and private stress decks.
-Keep local timings out of both oss-spice-bench and the sealed `zams/docs/timings.json`.
+**Ideal benchmark design and 100% open transparency take priority over backward compatibility (`v1.0 = TBD`).**
 
-Permanent exclusions cover proprietary EDA tools, closed freeware (LTspice,
-QSPICE, SPICE OPUS, PAN), non-commercial or source-available engines (RSpice,
-VAJAX), repositories with `NOASSERTION`, GPU or macOS proprietary-runtime forks
-(ngspice-cuda, ngspice-accel, zyce-accel), dialect-converted netlist tracks
-(`VACASK`), and out-of-scope engines/PDKs (`Gnucap`, `WRspice`, `Cadnip.jl`,
-`GF180MCU`).
+- **Historical preservation vs code freedom**: Published tags (`results-v0.1`, `results-v0.2`, and planned `results-v0.2-r1`) and their manifests, Dockerfiles, and scripts remain archived verbatim forever. Starting at `v0.3`, the codebase carries **zero backward-compatibility shims**, never mixes cross-epoch speed ratios, and evolves cleanly toward the ideal OSS SPICE benchmark.
+- **100% open, pre-vetted corpus (`v0.3+`)**: Following open engineering benchmark norms (*SuiteSparse, OpenROAD, EPFL, LLVM test-suite*), `v0.3+` permanently retires hidden `UNSEEN` decks, `UNSEEN_DEFERRED`/`UNSEEN_INSUFFICIENT`, Stage-1 `K=4` corpus sweeps, `local_known_selection.json`, pre-commit candidate hiding, and `drand` beacons. Open-corpus scores never claim "unseen holdout generalization".
+- **Pure OSS, Linux x86_64, CPU only**: Permanent exclusions cover proprietary EDA tools, closed freeware (`LTspice`, `QSPICE`, `SPICE OPUS`, `PAN`), non-commercial or source-available engines (`RSpice`, `VAJAX`), repositories with `NOASSERTION`, GPU or macOS proprietary-runtime forks (`ngspice-cuda`, `ngspice-accel`, `zyce-accel`), and dialect-converted netlist tracks (`VACASK`).
 
-### Evaluated & Watchlist OSS Engines (Status as of `2026-12-31`)
-
-To prevent silent omissions, external OSS SPICE engines not yet in the `v0.2`
-6-engine roster (`ngspice-47`, `Xyce 7.10`, `Zams`, `Sumac`, `Ohmic`, `Sansho`)
-are tracked transparently below (adapter PRs remain welcome anytime via
-event-driven `results-v0.2-rN` once Step 0 passes):
-
-| Engine | License | Current Status | Rationale / Next Path |
-| :--- | :--- | :--- | :--- |
-| **`neospice`** (`v0.3.0`) | `MIT` | **Tier-1 Smoke PASSED Basics (`v0.2-r1`)** | Verified `2026-12-31` on unmodified SKY130A `.lib tt`: `nfet_01v8` `.op` (`-0.501 mA`), inverter `.tran`, and `res_high_po_0p35` (`-85.8 µA`) match `ngspice-47`; `og-ldo-c-pex` hit B-source parse error (`missing ')' in V()`). Top `#7` candidate for `results-v0.2-r1`. |
-| **`kirimaspice`** (`v0.0.6`) | `Apache-2.0` | **Tier-1 Watch (`v0.2-rN`)** | C++23 + KLU + BSIM4 + OSDI 0.5 (Dec 31); docs state `.INCLUDE` inside `.LIB` is unsupported (blocks unmodified SKY130A `.lib`). |
-| **`FastSpice`** (`v1.2.0`) | `MIT-0` | **Blocked on SKY130A `.lib` Dialect** | Verified `2026-12-31`: LTspice dialect rejects `.lib "<file>" tt` (`lt:lib:open`, treats section name as filename). Re-check once HSPICE/ngspice `.lib <file> <section>` lands. |
-| **`spice-ts`** | `MIT` | **Tier-1 Watch (`v0.2-rN`)** | TypeScript/WASM (`@spice-ts/core`); sync `simulate()` fails on unmodified SKY130A `.lib` (needs custom async `.lib` resolver + PEX 12 GiB / 600 s check). |
-| **`SpiceSharp` + `SpiceSharpBSIM`** | `MIT` | **Deferred (`v0.2-rN` / PR)** | External `SpiceSharpBSIM` supports BSIM4.5 + binning; needs standalone CLI/parser harness integration. |
-| **`ElectronSim`** (`v0.1.3`) | `MIT` | **Tier-2 (`v0.3` IHP / OSDI)** | Built-in MOS Level 1–3 + OSDI IHP PSP103 proven; target for `v0.3` IHP SG13G2 track. |
-| **`RustSpice`** | `Apache-2.0` | **Tier-2 (`v0.3` IHP / OSDI)** | Current SKY130A flow uses `CC-BY-NC` `bsim4.va` (ineligible under OSI-only model rule); VBIC/OSDI fits `v0.3` IHP. |
-| **`Splice`** | `Apache-2.0` | **Watchlist (Pending BSIM4)** | Active Rust solver focusing on linear/diode/BJT models; re-evaluate once BSIM4 lands. |
-| **`capsaicin`** (`2AMLogic/capsaicin`) | `MIT` | **Watchlist (Pre-Alpha / Pending BSIM4 `.tran`)** | Clean-room Rust BSIM4 + SoA SIMD + batched corner/MC solver ("no deck simulated yet"; BSIM4 DC core only). Trigger SKY130A Step-0 once unmodified `.lib`, binning, BSIM4 charge/cap model, and inverter `.tran` waveform output work (post-#16); `psp103.va` (post-#24) for `v0.3` IHP. |
-| **`VACASK`** (`_0.4`) | `AGPL-3.0` | **Out of Scope (`v0.2`)** | Native VACASK dialect + OSDI 0.5 requires `ng2vc` translation outside neutral-netlist `v0.2`. |
-| **`Gnucap`** | `GPL` | **Out of Scope (`v0.2`)** | Lacks out-of-the-box SKY130A `.lib`/BSIM4.5/behavioral poly-R flow. |
-| **`RSpice`** | `RSpice License 2.0` | **Disqualified (`N/A_LICENSE`)** | Non-OSI source-available license restricting redistribution, embedding, and automated use. |
+[ds54e/zams](https://github.com/ds54e/zams) handles heavy local stress tests on a GPU desktop under WSL2 (including `SKY130_SAR-ADC1`, GPU tests, `d_cosim` AMS co-sim, and private stress decks). Keep local timings out of both `oss-spice-bench` and sealed `zams/docs/timings.json`.
 
 ### License policy
 
-**OSI engines, purpose-unrestricted public compact models.** Evaluate the rights
-for each layer separately.
+**OSI engines, purpose-unrestricted public compact models.** Evaluate the rights for each layer separately.
 
 1. **Engines** require an explicit SPDX identifier for an OSI-approved license.
-2. **Compact models** require public sources that anyone can run, modify and
-   redistribute for any purpose. Audit each file in `MODEL_LICENSES.toml` and
-   record `may_run`, `may_redistribute` and `may_publish`. Reject `CC-BY-NC*`,
-   academic-only, NDA and `NOASSERTION` inputs as `N/A_LICENSE`.
-3. **PDKs and netlists** must permit commercial use under an OSS license,
-   CERN-OHL-2.0 or CC-BY (verified against license text at the pinned commit SHA).
+2. **Compact models** require public sources that anyone can run, modify, and redistribute for any purpose. Audit each file in `MODEL_LICENSES.toml` and record `may_run`, `may_redistribute`, and `may_publish`. Reject `CC-BY-NC*`, PolyForm-NC, academic-only, NDA, and `NOASSERTION` inputs as `N/A_LICENSE`.
+3. **PDKs and netlists** must permit commercial use under an OSS license, CERN-OHL-2.0, SHL-2.1 (Apache-2.0 electable), or CC-BY (verified against license text at the pinned 40-char commit SHA).
 
-### Builds, memory and storage
+### Evaluated & Watchlist OSS Engines (Status as of `2026-12-31`)
 
-- Cap C++ and Rust container builds on `c8a.2xlarge` (16 GiB RAM, `SwapTotal == 0`)
-  at `-j4` and `-g0` (`CARGO_BUILD_JOBS=4`), build simulator images sequentially,
-  and never distribute GPL binary images.
-- Keep per-engine private, non-redistributed SHA-keyed build and `.raw.zst`
-  reference caches on gp3 EBS (never on the 2 GiB tmpfs). Missing reference
-  caches auto-promote a run to `FULL` rather than failing inside 60 minutes.
-  Event-driven engine refreshes reuse `ref_state.json.gz` via `ref_basis_sha256`
-  symmetrically for **any** tracked engine with a new release or setting PR (never
-  Zams-only). One broken contestant is marked `STALE` without blocking healthy
-  engines.
-- Use explicit `.save <scored vectors>` and delete each `.raw` immediately after
-  scoring and any required zstd archiving.
-- Set the admission ceiling for peak RSS in the 8–10 GiB range to leave room
-  under the 12 GiB cgroup limit. Classify `ENOSPC` as `INFRA_INVALID` and
-  `oom_kill` as `RESOURCE_LIMIT`.
+External OSS SPICE engines beyond the `v0.2` 6-engine roster (`ngspice-47`, `Xyce 7.10`, `Sumac`, `Ohmic`, `Sansho`, `Zams`) are tracked transparently below:
+
+| Engine | License | Current Status | Rationale / Next Path |
+| :--- | :--- | :--- | :--- |
+| **`neospice`** (`v0.3.0`) | `MIT` | **Ready for `v0.3` SKY130 Adapter** | Verified `2026-12-31`: High-Z Canary PASS, 11/11 SKY130A Step-0 PASS, `tt09-tdc-rc-pex` PASS in `97.4 s` (`0.90–2.50 ps` edge error); `og-ldo-c-pex` hit B-source parse error (`missing ')' in V()`). Formal adapter lands in `v0.3` (or `v0.2-r1` if `>= 2/3` KNOWN Core clears within the 7-day window). |
+| **`ElectronSim`** (`v0.1.3`) | `MIT` | **Ready for `v0.4` IHP SG13G2** | Verified `2026-12-31` on unmodified IHP SG13G2 `cornerMOSlv.lib` `mos_tt` + 5 simultaneous `openvaf-r` OSDI 0.4 modules: High-Z PASS, 15-digit DC OP match (`9.47e-16` rel diff), inverter `.tran` RMSE `0.334 mV` in `31 ms`. Primary IHP contestant in `v0.4`. |
+| **`kirimaspice`** (`v0.0.6`) | `Apache-2.0` | **Tier-1 Watch** | C++23 + KLU + BSIM4 + OSDI 0.5; blocked on both SKY130A and IHP SG13G2 by `.INCLUDE` inside `.LIB`, single `--osdi` limit, and missing `.model` OSDI indirection. |
+| **`FastSpice`** (`v1.2.0`) | `MIT-0` | **Blocked on `.lib` Dialect** | LTspice dialect rejects `.lib "<file>" tt`. Re-check once HSPICE/ngspice `.lib <file> <section>` lands. |
+| **`spice-ts`** | `MIT` | **Tier-1 Watch** | TypeScript/WASM (`@spice-ts/core`); sync `simulate()` fails on unmodified SKY130A `.lib`. |
+| **`SpiceSharp` + `SpiceSharpBSIM`** | `MIT` | **Watchlist** | External `SpiceSharpBSIM` supports BSIM4.5 + binning; needs standalone CLI/parser harness. |
+| **`RustSpice`** | `Apache-2.0` | **Watchlist (`v0.4` IHP)** | SKY130A flow uses `CC-BY-NC` `bsim4.va` (ineligible); VBIC/OSDI fits IHP once ready. |
+| **`Splice`** | `Apache-2.0` | **Watchlist (Pending BSIM4)** | Active Rust solver focusing on linear/diode/BJT; re-evaluate once BSIM4 lands. |
+| **`capsaicin`** (`2AMLogic/capsaicin`) | `MIT` | **Watchlist (Pre-Alpha)** | Clean-room Rust BSIM4 + SoA SIMD + batched corner/MC solver (DC core only). Trigger SKY130A Step-0 once unmodified `.lib`, binning, BSIM4 charge/cap model, and `.tran` waveform output land; great fit for `v0.6` PVT/MC. |
+| **`VACASK`**, **`Gnucap`**, **`RSpice`** | `AGPL-3.0` / `GPL` / non-OSI | **Out of Scope / Disqualified** | Dialect translation (`VACASK`), missing out-of-the-box SKY130A flow (`Gnucap`), non-OSI license (`RSpice`). |
+
+---
+
+## Permanent `v0.3+` Platform, Build, Admission & Scoring Architecture
+
+### 1. Uniform Platform & Source-First All-Native Build Policy (`v0.3+`)
+- **Single Uniform Host**: AWS **`m8a.2xlarge`** (AMD EPYC 9R45 Zen 5, 8 physical vCPUs, 32 GiB RAM, `MemoryMax=24G`, `MemorySwapMax=0`, `SwapTotal == 0`, `6 GiB` tmpfs, pinned AMI + OCI digest). Permanently retires the `c8a`/`m8a` host split and cross-VM `FALLBACK_BUILD` workarounds (replaced by pre-certified build recipes + honest `BUILD_OOM` classification).
+- **Single Uniform Toolchain**: Pinned **`gcc-14` / `g++-14` / `gfortran-14`** across ALL C/C++ engines and OSDI C builders (`ngspice`, `Xyce`, `neospice`, `ElectronSim`, `bsim4_ecl.osdi`), plus ONE shared pinned stable **Rust** toolchain across ALL Rust engines (`Zams`, `Sumac`, `Ohmic`, `Sansho`).
+- **Source-First All-Native & Strict Zero-Patch**: Primary engines build from immutable pinned OSI source (`-march=native`, `-C target-cpu=native`, upstream-supported `--march native` for OSDI), honoring upstream release profiles & FP-contraction flags (`-fno-fast-math -ffp-contract=off`). Hard bans: zero source patches, zero `-ffast-math`/`-Ofast`, zero custom PGO or custom LTO injection.
+  - If a pinned release fails to compile unmodified under uniform `gcc-14` / pinned Rust, defer the engine to `Supported` until an unmodified upstream release compiles cleanly.
+  - Binary-only engines are ineligible for `Active Primary Roster` and excluded from Primary Dolan–Moré / Pairwise Speedup (optional unranked `[binary-only]` add-on Pair VMs only).
+- **Full Component Provenance Tree**: Record exact version, SHA-256, build flags, and license for every layer (`engine`, `compiler`, `numerical libs`, `compact model source`, `model compiler [openvaf-r, admsXml, native .hdl]`, `model binary`, `runtime config`).
+
+### 2. Clean-Slate Modular `osb/` Core & Mandatory `osb replay`
+- **Lean Python Core (`~1,500–2,500` LOC)**: `osb/{schema,build,run,verify,score,report,diff,replay}`, reusing proven `osb_exec.c`, `calib.c`, `verify_v02.py` waveform math, and `aws_run.py` budget/teardown guards. **Pure Markdown + JSON ONLY** (zero HTML/SVG/JS/SQL bloat).
+- **Orthogonal Version IDs**: `schema_version`, `protocol_id`, `suite_id`, `oracle_id`, `environment_id`, `engine_build_id`, `campaign_id`.
+- **3-Layer Data Pipeline**: `Raw Evidence` -> `Independent Verification` -> `Derived Scoreboards`.
+- **Mandatory `osb replay` Publication Gate**: CI MUST mechanically regenerate the exact admitted deck set, denominators, failure taxonomy, Dolan–Moré profiles, Pairwise Matrix, and Accuracy Margin 100% deterministically solely from public inputs + raw logs.
+
+### 3. Zero-Zams Two-Phase Open Admission & All-Oracles Consensus
+- **Zero-Zams Invariant**: `Zams` is strictly excluded from EVERY admission step (discovery, static gate, Phase 0 calibration, Phase 1 oracle consensus, reference generation, runtime floor, tie-breaking, and budget sizing).
+- **Phase 0 (Pre-Lock Registration & Horizon Calibration — `floor_oracle` only, Zero Zams)**:
+  1. Commit discovery query/script, timestamp, static exclusion predicates, URLs, 40-char SHAs, `lineage_id`, static `bucket`, initial `stimulus`/`stop_s`/`tmax_s`/`score.vectors`, `stimulus_origin` (`upstream_tb` preferred over `minimal_standard_tb`), `admission_tiebreak_spec.toml`, and `oracle_versions.toml` (pinning latest public stable release of each accredited non-Zams oracle; zero downgrades, zero post-lock re-pins) into `candidate_ledger.jsonl`.
+  2. Lock `floor_oracle` as the first passing accredited oracle in priority order (`ngspice -> Xyce -> Ohmic`); run at most 1 deterministic `stop_s` horizon adjustment strictly to place `floor_oracle` in `[15s, 600s]`, logged verbatim in `candidate_ledger.jsonl`.
+  3. Execute **Ledger Lock** (all `RECOMMENDED` engine profiles in `adapter.toml` MUST already be committed strictly BEFORE Ledger Lock — CI enforces commit-order check).
+- **Phase 1 (Immutable Formal All-Oracles Consensus — Zero Edits After Ledger Lock)**:
+  - Run **ALL** accredited non-Zams tight-tol oracles (`ngspice`, `Xyce`, `Ohmic`, + `ElectronSim` on IHP) not pre-excluded by engine-neutral Step-0 / FD-calculus `QUARANTINED_STEP0` on a device family used by deck `d`.
+  - **Binary Mechanical Refutation**: A deck is `VERIFIED_CORE` iff `>= 2` independent accredited solvers each pass `tmax/2` self-convergence AND agree all-pairs within `<= 20%` of every gate, AND zero self-converged accredited oracle disagrees with ANY other on ANY gate metric by `> 20%` (any disagreement or non-transitivity -> automatically `ORACLE_DISPUTED`).
+  - `SINGLE_ORACLE` and `ORACLE_DISPUTED` remain strictly in `candidate_ledger.jsonl` / unranked Table 3 diagnostics. Publish zero-cost **Leave-One-Oracle-Out** and **Leave-One-Deck-Out (LODO)** sensitivity.
+- **Deterministic 5-Bucket Selection (`admission_tiebreak_spec.toml`)**:
+  - Suite targets: `v0.3` SKY130 Core = **`8` decks** (unified equal-footing pool of eligible `v0.2` + 12 Snowball SKY130 real-PEX decks, zero grandfathering); `v0.4` IHP Core = **`6–8` decks** (min `6` for full suite). Pre-freeze cost model verifies `8 -> 7 -> 6` fit inside `$38` planned execution cap BEFORE seeing contestant timings.
+  - 5 mutually exclusive topology buckets (frozen priority order): (1) `RF_BICMOS_PLL`, (2) `DATA_CONVERTER`, (3) `ANALOG_POWER`, (4) `MIXED_SIGNAL_TIMING`, (5) `DIGITAL_MEMORY_MUX`.
+  - Lexicographic tie-break: `lineage_id` cap **ALWAYS `1`**; org cap `1` (relaxes to `2` only if `< N_target` [`8` SKY130 / `6` IHP] distinct orgs pass) -> 5-bucket round-robin -> `REAL_RC_PEX` > `REAL_C_PEX` -> more agreeing independent model backends (`DUAL_INDEPENDENT_BACKEND` > `DUAL_SHARED_OSDI`) -> immutable upstream `SHA256(repo_url || commit_sha || original_path)`. Excess passing decks logged as `DEFERRED_CAP`.
+- **Immutable Post-Preflight Denominator**: If a preflight-admitted (`>= 15s`) deck runs `< 10s` during scored execution, annotate **`SHORT_RUNTIME`** only (zero post-selection demotion or substitution; fast contestants `< 10s` are never penalized).
+
+### 4. Option 1 Settings, 4-View Scoring, Tracks & Unified Budget
+- **Option 1 Settings (Zero Corpus `K=4` Sweep)**: Each engine declares `DEFAULT` (factory out-of-the-box) + **1 pre-frozen `RECOMMENDED` global profile per track (`Core` / `Large`; no per-PDK extra slot; public `--help`-verified flags only; committed before Ledger Lock; CI bans per-deck overrides; hash-locked binary/adapter/argv/env + periodic node/filename renaming equivalence checks)**.
+  - Explicit `profile_origin`: `upstream_documented` | `upstream_maintainer_pr` | `standard_engineering_default` (maintainer-supplied competitor defaults restricted strictly to canonical switches `klu-1e-4`, `reltol-1e-4`, `gear-1e-4`).
+  - `RECOMMENDED` runs full ABBA (`1w+4m`); `DEFAULT` runs mandatory 1-shot Coverage & Accuracy Gate side-by-side on Page 1 (deduplicated when identical; never generates speed ranks from single-shot runs). Multi-preset Pareto lives strictly in Page-2 / Appendix.
+- **Per-`(deck, contestant)` Self-Exclusion (Symmetric Including Anchor) & Worst-Case Accuracy**:
+  - Exclude the scored engine from the voter pool (`ORACLE_INELIGIBLE` / `ANCHOR_UNVERIFIED` never counted as failure). `ngspice`-failed decks admitted via `>= 2` other oracles enter Coverage & Accuracy Margin (`ngspice = FAIL`), while cross-VM Primary Dolan–Moré / Pairwise Speedup uses the anchored subset (`Core N / Anchored N / Excluded N` displayed on Page 1).
+  - Normalized accuracy error `q_{e,d}` = **maximum** normalized error across ALL agreeing accredited oracles.
+- **Cross-VM Normalization & 4 Complementary Primary Views (Zero Single-Geomean Ranking)**:
+  - Anchored Pair VMs: `R_{e,d} = median_i(t_{e,d,i} / t_{ng,e,d,i})`, `A_d = median_v(median_i t_{ng,v,d,i})`, `T_{e,d} = R_{e,d} * A_d`. Spread `S_d <= 5% -> ANCHORED`; if `> 5%`, max 1 replacement launch of the single farthest-outlier Pair VM `v*` (within `$48` cap), else `HOST_UNSTABLE`.
+  - **View 1 — Dolan–Moré Performance Profile (Primary — `Submitted / Standard Global Profiles`)**: Strict global intersection `D_common`, buckets `τ ∈ {1.05×, 1.25×, 1.5×, 2×, 4×, 8×, 16×, ∞}` (`%` + `k/N`).
+  - **View 2 — Coverage & Failure Taxonomy**: Side-by-side `RECOMMENDED` and `DEFAULT` (`k / |D_e|` + `ORACLE_INELIGIBLE`), prominently flagging **`WRONG_ANSWER`**.
+  - **View 3 — Identical-PASS-Set Pairwise Speedup Matrix**: `S_{A/B}` over common PASS set `D_{A,B}` (`(n_common / N, set=hash)`). Strict ban on ranking claims across unequal PASS sets.
+  - **View 4 — Normalized Accuracy Margin & Same-Set Pareto** (Page-2 multi-preset Pareto).
+- **Honest `introduced_in` Metadata**: Label `New-in-v0.X` strictly **`Newly Added to Benchmark`**; permit **`Post-Release Public Decks`** ONLY when CI verifies `binary_release_date < lineage_first_public_at` on an unmodified prior frozen binary.
+- **2 Tracks, Per-PDK Independent Campaigns & Engine Lifecycle**:
+  - `Core` (`SKY130 Core`, `IHP Core`) + `Large & Specialty` (`SKY130 Large`, `IHP Large`: `<= 2` `LARGE_SCALE` [G1–G6: `>= 10k` unknowns OR `>= 15k` MOS; Table L `1800s` cap + Table S `p ∈ {1, 4, 8}` on same `m8a` boot via `--cpuset-cpus` logging `lscpu`/`numactl`, sharing `p=8`, `p=1` cap `1800s`, `p=4` cap `900s`, `STRICT_SCALING` vs `AUTO_SCALING`] + `<= 2` `SPECIALTY_PHYSICS` [Table L only]). CI enforces zero deck duplication across manifests.
+  - Unlimited `Supported` (`simulators/_template/` + 1-page `simulators/README.md` + static/Canary CI) vs `Active Primary Roster` (max `6` contestants + `1` anchor per PDK campaign, speed-agnostic seating). Qualification = Canary + Step-0 + `>= 2` distinct `VERIFIED_CORE` PASS. Dormant Demotion = `0` Core PASS across 2 consecutive valid campaigns (bright-line infra exclusion: AWS boot/network/storage fault or shared-build OOM before first solve attempt; simulation OOM not excluded). Healthy `#7+` enters `Supported-Queued` (up to `2` optional unranked add-on Pair VMs inside the owning campaign's hard cap).
+- **Unified `m8a.2xlarge` Campaign Budget**: **`$38` planned execution cap + `$10` retry/recovery buffer = `$48` hard cap** per independent campaign (`<= 8h` max watchdog per single VM; `<= 12h` target sequential campaign wall under 8-vCPU quota). Fixed shedding order: `optional add-on Pair VMs -> optional outlier/NOISY retries -> campaign abort` (`CAMPAIGN_INCOMPLETE`: raw evidence only, Primary ranking forbidden).
+
+---
 
 ## Release milestones
 
 ### v0.1 — Freeze six SKY130 decks (Published: `manifest-freeze-v0.1` / `results-v0.1`)
+Frozen six-deck SKY130 manifest and canonical AWS `c8a.2xlarge` campaign (`ngspice-47` vs `Zams v0.61.0`), archived verbatim under [`results/v0.1/SUMMARY.md`](results/v0.1/SUMMARY.md).
 
-Frozen six-deck SKY130 manifest and canonical AWS `c8a.2xlarge` campaign
-(`ngspice-47` vs `Zams v0.61.0`), published verbatim under `results-v0.1`.
+### v0.1.1 & v0.1.2 — Refresh primitives & container-adapter separation (Landed / Tagged: `v0.1.2`)
+Stage-0 reference caching, `bench.result/2`, `assert_swap_zero()`, host-owned timing/cgroup/timeout boundary (`host_runner.py`, `osb_exec.c`), and `os.execvp()` signal-preserving adapters.
 
-### v0.1.1 — Refresh harness primitives (Landed: `c5d2199`, standalone AWS run skipped per S2)
+### v0.2 — 6-engine SKY130 scoreboard (Published: `manifest-freeze-v0.2.1` / `results-v0.2`)
+Canonical 6-engine SKY130 campaign on AWS `c8a.2xlarge` (`ngspice-47`, `Sumac v0.1.1`, `Xyce 7.10.0`, `Ohmic v0.2.0+96`, `Sansho v0.1.0`, `Zams v0.70.0`), verified by independent `verify_step7.py` (183 merged Pair rows, cross-VM anchor spread `0.11%–2.10%`) and published verbatim under [`results/v0.2/SUMMARY.md`](results/v0.2/SUMMARY.md).
 
-- Landed Stage-0 `.raw.zst` reference caching, `bench.result/2` (`boot_id`, `pair_id`, `engine_id`, `image_digest`, `adapter_version`), `assert_swap_zero()`, `MINOR_REFRESH`, and informational 0-ULP determinism checks. Standalone `v0.1.1` AWS run was skipped after local `Zams v0.66.0` verification on the 6 published `KNOWN` decks showed 4/6 failures and 2/6 `>180s` timeouts; `results-v0.1` remains permanently frozen untouched.
+### `results-v0.2-r1` — Final `v0.2`-era All-Native refresh (Immediate)
+- Executes on `v0.2`'s `c8a.2xlarge` / `gcc-13` anchor epoch to remain directly comparable with `results-v0.2` (7-day execution window from `v0.2-r1-plan` tag; cancelled into `v0.3` if not shipped within 14 calendar days).
+- Symmetric upstream check across all 6 engines, re-running updated engines ONLY: **`Zams v0.75.0+`** built All-Native from pinned tag source (`-C target-cpu=native` + `prepare_bsim4_ecl.py --march native`, passing 4 mandatory pre-`r1` gates: `1T==4T==8T` 0-ULP, High-Z Canary, Step-0, `<= 14 GiB` clean build or verified `m8a` `FALLBACK_BUILD`) with official K=4 `["default", "ax", "mx", "vx"]`, plus latest **`Ohmic`** commit; reuses `v02-ref-01/ref_state.json.gz` and unchanged Pair VMs (`Xyce`/`Sumac`/`Sansho`).
+- Includes unscored local `KNOWN Core` portable-vs-native A/B appendix (`Zams` same tag). `neospice v0.3.0` joins only if `>= 2/3` KNOWN Core passes within window; otherwise enters `v0.3`.
 
-### v0.1.2 — Separate containers and adapters (Tagged: `v0.1.2`)
+### v0.3 — Clean-Slate All-Open `osb/3`, `m8a`/`gcc-14`, Multi-Oracle & Dolan–Moré + SKY130 Core (8 decks) & Large v1
+- **Wave 1 (`SKY130 Core`)**: Lean `osb/` rewrite (`~1.5–2.5k` LOC) + `osb diff` + `osb replay`, uniform `m8a.2xlarge` / `gcc-14` / pinned Rust (pre-verifying `ngspice` + `bsim4_ecl.osdi` on `gcc-14`), Option 1 `RECOMMENDED` + `DEFAULT` settings, Zero-Zams Two-Phase Admission across unified pool (`v0.2` + 12 Snowball SKY130 real-PEX -> 8 decks), 4 Primary Views, formal `neospice` adapter.
+- **Wave 2 (Independent `SKY130 Large & Specialty v1`)**: `manifest_large_sky130_v03.json` (`openram-1k-sram` 120 ns rescue [`start_s=20ns`, `MACRO_SCHEMATIC`, `109,850` MOS] + `sky130_ook_23k_rc` [`REAL_RC_PEX`, `23.4k` nodes], Table L + Table S).
+- **Parallel non-blocking spikes**: `Xyce admsXml` vs unmodified `IHP` `psp103.va`, `Ohmic .hdl` on IHP, Phase 0/1 admission on our 3 `KNOWN` + 8 Snowball IHP real-PEX candidates.
 
-Pure container-boundary refactor adding zero new engines (`host_runner.py` + `simulators/{_canary,ngspice-47,zams}/{Dockerfile, adapter.toml, run, MODEL_LICENSES.toml}`). Host controls timing, cgroup lifecycle, `/proc/stat` steal deltas, safe `O_NOFOLLOW` raw I/O, startup-overhead bounding (`osb_exec.c` host-owned static exec timer when container launch overhead `> 100 ms`), and timeout enforcement outside the container trust boundary. Container adapters use `os.execvp()` so POSIX signal exits (`137`/`139`) are preserved; deferred container removal inspects real `OOMKilled` / cgroup `memory.events` / `memory.peak` / `cpu.stat` before cleanup.
+### v0.4 — IHP SG13G2 PDK (`PSP103` + `VBIC`/`r3_cmc`, OSDI 0.4) & IHP Large/RF
+- **IHP `Core`**: `6–8` org-disjoint pre-vetted real-PEX IHP decks (per-PDK roster: `ngspice`, `Zams`, `ElectronSim`, `Ohmic`, plus `Xyce` only if `admsXml` spike passes). Ships cleanly as `Experimental` if per-contestant self-excluded graduation criteria (`>= 2` `DUAL_INDEPENDENT_BACKEND` OR `>= 3` `DUAL_SHARED_OSDI` across `>= 4` org-disjoint real-PEX decks) are not yet met.
+- **Independent IHP `Large & Specialty`**: `manifest_large_ihp_v04.json` (`IHP sg13g2_sram 256x32` [`LARGE_SCALE`, `59,106` MOS] + `Arcadia-1/oa-gnss-lna` [`SPECIALTY_PHYSICS`, 7 SiGe HBTs + RC-PEX, Table L only]).
 
-### v0.2 — No-handcuffs multi-engine SKY130 scoreboard (`Best on 8-vCPU c8a.2xlarge`)
+### v0.5 — Multi-Analysis Track (`.op` Hard Nonlinear DC + `.ac` + `.noise`) + Hardening
+- Re-stimulate existing verified real-PEX analog topologies (OTA, bandgap, LDO, LNA — zero new physical layouts) to benchmark hard nonlinear DC-OP homotopy, AC small-signal response (with FD Jacobian checks), and analog noise.
+- Add 3 invalid-input control-twin sanity pairs (separating harness survival vs simulator health) and `fetch --check-urls` bit-rot archival.
 
-> **Implementation status**: Core `v0.2` verifier (`verify_v02.py`, measure-then-judge), protocol/selection/ledger/Page-1 renderer (`v02_protocol.py`), hardened container runner (`v02_runner.py` + `host_runner.py` + `osb_exec.c`), `calib.c` v2, `aws_run.py` `$40` ledger, `docs/COMPATIBILITY_NOTES.md`, and all 6 container adapters are landed and 3-party approved.
+### v0.6 — Deterministic Open PVT Corners & Monte Carlo
+- Real foundry signoff corners (`TT/FF/SS × -40/27/125°C × ±10% VDD`) + pre-frozen deterministic `mc_mm_switch=1` Monte Carlo via a shared external parameter generator injecting identical per-trial physical parameters into every engine (throughput `decks/hr`, all failed trials published; zero `drand` beacon).
 
-Defer all IHP work, including a pilot. Compare **5–6 SKY130 engines** (`ngspice-47` anchor + `Xyce 7.10`, `Sansho`, `Ohmic`, `Sumac`, `Zams`) on the identical full **8-vCPU `c8a.2xlarge`** machine (`--cpuset-cpus=0-7`, `MemoryMax=12G`, `SwapTotal == 0`).
+### v0.7+ — RF Steady-State (`.hb`/`.pss`/Phase Noise) & Next-Physics PDK
+- Admit `.hb` / `.pss` / oscillator phase-noise once `>= 3` pure-OSS engines support them; reserve PDK #3 for genuinely new device physics (e.g., open FinFET / BSIM-CMG; `GF180MCU` optional/deferred).
 
-- **Pre-v1 Contract & Pure Event-Driven Operations (Zero Calendar Schedules)**: `v0.x` is explicitly Pre-v1 — corpus and referee evolve toward `v1.0` purely on technical triggers, with every tagged release (`manifest-freeze-vX.Y` -> `results-vX.Y`) permanently immutable and append-only. Three zero-calendar guardrails enforce fairness:
-  1. *Symmetric Upstream-Check & Escalation*: Every suite revision (`v0.x`) pins ALL tracked engines to their latest public release/commit at `T_freeze`. Any single-engine refresh (`results-v0.x-rN`) checks all other tracked engines and automatically re-runs any competitor that also released since the previous sweep, stamping exact version & test date on Page 1.
-  2. *Anti-Noise-Fishing*: A new results tag requires a real input delta (new public release, eligible setting PR, new `UNSEEN` batch, or referee/protocol fix); re-tagging identical inputs is forbidden.
-  3. *Mechanical `UNSEEN` Wave Trigger*: Cut a new `UNSEEN` wave whenever `>= 3–4` new org-disjoint clean PEX decks pass the deterministic admission queue (or a new PDK lands); once published, `UNSEEN` decks fold permanently into `KNOWN`.
-- **Clean-Sheet `Core` vs `Stress/Compat` Split & `v0.2` Dual-Oracle**: `Core` contains ONLY clean, well-posed real PEX circuits (`KNOWN Core` target 4 decks verified pre-freeze by **both `ngspice-47` AND `Xyce 7.10` tight-tol `reltol=3e-5, tmax/2, np1`** with zero tolerance loosening and zero Zams/Rust runs during deck selection; `UNSEEN Core` = 4 untouched org-disjoint RC-PEX decks screened `ngspice-47`-only pre-freeze, then **uniformly verified post-freeze on AWS** by untimed tight `Xyce` -> `DUAL_ORACLE_VERIFIED` / `ORACLE_DISPUTED` / `SINGLE_ORACLE_NGSPICE` with zero post-hoc substitution). `jku-adc-bridge` (`Compat`: SKY130A line-134 `res_generic_po`) and `openram-1k-sram` (`Stress`: 703s macro capacity) move to a separate **Page-1 Table 3 (`Stress/Compat`)** strictly excluded from Stage-1 setting selection, Core Default Gate, and Core Geomean. `embelon-opamp-pex` (broken Magic floating node) is cleanly retired to `rejected_candidates`.
-- **Single 8-vCPU Main Track**: Drops mandatory `1T` Stage-2 timing (~60–63% Stage-2 wall savings). Admission and timeouts standardize on `ngspice-47 8T klu-1e-4`: `10–600s` -> Timed Core (`T_core = min(3600, max(600, ceil(8 * A_8T)))`, guard `5*(A_8T + T_core)`), `600–1800s` -> `Gate-only` (`openram-1k-sram` at `703s` 8T, `T_gate = min(5400, ceil(4 * A_8T)) = 2,812s`, guard `A_8T + T_gate`, single run, counts in coverage only). Optional `1T == 8T` 0-ULP badge is deferred from AWS `v0.2`.
-- **No-Handcuffs Local KNOWN Core Selection + Decoupled Always-ABBA (`8B`)**: Equal-effort local pre-selection audits up to `K = 4` publicly documented official global settings per engine strictly on public **Timed `KNOWN Core`** decks (zero `UNSEEN` exposure before `T_freeze`, full trial logs published in `local_known_selection.json`). Zero per-deck bench tuning, zero netlist mutation / bench-injected `rshunt`, zero deck-fingerprinting. Selection strictly keeps **`p_max >= 2` PASS required** for non-default adoption (`p_max < 2` falls back to `ENGINE_DEFAULT_SLOT`, labeled `DEFAULT_FALLBACK`). **Setting adoption is decoupled from Stage-2 timing**: EVERY Timed Core deck (KNOWN or UNSEEN) where the adopted/fallback setting passes Gate runs full paired ABBA (`1 warmup + 4 measured`, `AB/BA/BA/AB`, symmetric early-stop, max 1 `NOISY` retry). Aggregate cohort Geomean is displayed iff `paired >= max(2, ceil(N_timed / 2))` (`2/4` on 4-deck cohorts; else `N/A (<req; see matrix)`), footnoting that Geomeans across different PASS sets are non-comparable. AWS Stage-1 freezes `K = 1` per engine by default (conditional `K = 2` tie-break). Whenever the adopted slot differs from the engine's out-of-the-box default, an untimed 1-shot `Default Gate` runs across all active `Core` decks. External setting PRs remain welcome anytime.
-- **Hardened `verify_v02.py` Measure-then-Judge Referee**: Kills 2000-pt fixed grid in favor of **union accepted timestamps** + exact time-weighted L2 RMSE (`<= max(2.5 mV, 0.25% swing)`), peak (`<= max(10 mV, 1.0% swing)`), per-window & full-span signed supply-charge conservation (`<= max(2%, 1 uA * T_win)`), switching sample-point rail gate (`<= max(20 mV, 2% VDD)`), oscillator `<= 0.1%` (1,000 ppm) freq / `<= 0.5 pp` duty, and Step-0 **High-Z Charge-Hold Canary** (`1 pF @ 1.8 V, 1 ms, droop <= 3 mV` enforcing permanent global shunt `<= 1e-12 S/node`). Always computes and persists ALL continuous accuracy metrics on both `PASS` and `WRONG` rows (zero discarded numbers). Deletes Zams-only `ZAMS_REF_MISMATCH`; adds uniform post-freeze tight-`Xyce` Dual-Oracle verification + Page-2 cross-check table, per-engine `(engine, deck) -> QUARANTINED_STEP0` quarantine, and DC central-FD `dI/dV` for nonlinear resistors.
-- **Pure-OSS `Xyce 7.10` MPI Attempt (`X1` Slots)**: `trilinos-MPI-base.cmake` + `OpenMPI` + built-in `Zoltan` PHG + `SuiteSparse/AMD` with **zero `ParMETIS`** (verified via `ldd`/`nm`/CMake), `OMP/OPENBLAS_NUM_THREADS=1` per rank, single-card `.options timeint` deduplication, `X1` K=4 slots (`default-np1`, `reltol-1e-4-np1`, `reltol-1e-4-np4`, `reltol-1e-5`), and pre-freeze native `Xyce` A/B adapter integrity proof.
-- **6-VM AWS Layout & 3-Table Page-1 Transparency**: Run 1 shared Reference VM (`ngspice-47`, `--hours 4`) + 5 dedicated `c8a.2xlarge` Pair VMs (`--hours 6–7` each; ledger cap `~$26` inside `$40` hard cap, `$10/VM` default) merged deterministically via `merge_v02_run_dirs` (`ref_state.json.gz` keyed by `ref_basis_sha256`). Page 1 renders: Table 1 (`Core` Leaderboard, UNSEEN primary), Table 2 (Per-Deck `Core` Matrix grouped `UNSEEN` above `KNOWN` with Dual-Oracle badges), and Table 3 (`Stress/Compat` status/wall/RSS only, no Geomean). Page 2 includes the `Xyce` cross-check & tight-tol appendix, flat unranked KNOWN per-deck best setting diagnostic, and cross-VM anchor spread check. `docs/COMPATIBILITY_NOTES.md` documents unmodified SKY130A compatibility notes before freeze.
-
-### v0.3 — Add IHP SG13G2 and open adapter contributions
-
-Admit IHP SG13G2 only after PSP103 Step 0 parity, a per-file `.va` license audit
-(`LicenseRef-Si2-CMC-PSP103` under `MODEL_LICENSES.toml`), and at least three
-disjoint real-PEX IHP holdouts verified by the flattened signal-net coverage
-pre-gate (`DEFER` -> `LVS_ONLY` / `RAIL_ONLY` / `RC_PEX` / `C_PEX` / `SPARSE`,
-requiring `>= 1 RC_PEX` and `>= 5×` parasitic sensitivity). Classify ATBS-ADC
-as KNOWN. Retire two redundant older SKY130 KNOWN decks. Cap active decks at
-12 overall and eight per PDK.
-
-- **Dual-Oracle Neutrality & Pre-Frozen `ngspice`-Failed Track**: Eliminate
-  single-engine admission monopoly by running timestep-halving self-convergence
-  on both `ngspice-47` and `Xyce 7.10` (`ngspice` OR `Xyce` + 2nd independent
-  engine agreement admits a deck; unresolved disagreements are reported as
-  `DISPUTED`). Pre-freeze the candidate pool and publish all `ngspice`-failed
-  or `ngspice`-self-disagreeing circuits (including `caravel-ring-osc` and
-  `openfasoc-pmu-6stage`) in a dedicated non-anchor track scored on coverage,
-  accuracy, and wall time (`speedup = N/A` where `ngspice` fails).
-- **Engine #5 candidate: `CyberdyneCorp/ohmic` (`MIT OR Apache-2.0`)** (speed
-  plays zero role in selection). Requires full SKY130 + IHP SG13G2 Step 0
-  (including `npn13G2`/`npn13G2v` DC Gummel + low-freq AC anchored against DC
-  finite-difference `dIc/dIb`, `reltol`/`tmax`/method option-honoring, `>= 2`
-  KNOWN deck passes, and JSON disclosure of `model_backend: "native_va_hdl"`,
-  `.va` SHA-256s, licenses and Verilog-A compile time). `Sumac` (`MPL-2.0`)
-  remains Tier-2 SKY130-only (#6 if desired).
-- **Xyce 7.10 on IHP**: Add `admsXml` (`GPL-3.0-or-later`, built before Xyce
-  CMake) + `-DXyce_PLUGIN_SUPPORT=ON` only in `v0.3`, treated as a new image
-  digest that re-runs all `v0.2` gates and proves official `ihp-sg13g2` plugin
-  loading. Mark individual unsupported IHP decks `UNSUPPORTED` rather than
-  modifying PDK `.va` files.
-- Add `CONTRIBUTING_SIMULATOR.md` and `simulators/_template/`. Gate PRs with
-  free GitHub Actions static checks, SPDX validation and a Step 0 smoke test.
-  Record `.osdi`/`.va`/plugin SHA-256s and ABI/backend metadata in result JSONs;
-  hash core corpus/protocol separately from engine versions and holdout manifests.
-- Cap maintainer-owned engines at 4–6. Mark an engine dormant after two broken
-  releases.
-
-### v0.4 — Hardening and mechanical diff (final Core feature release)
-
-Core feature expansion ends at `v0.4` (no `v0.5`).
-
-- **`bench.py --diff`**: Canonical run summary JSONs; hard-fail (`exit 2`, no
-  override) on mismatched core corpus/protocol, deck, PDK, `verify.py`,
-  tolerance or schema hashes (still listing missing/extra decks first). Emits
-  per-deck `PASS <-> non-PASS` transitions and 0-ULP `"changed"` flips. Emits
-  wall-time ratios and RSS deltas only via `--diff <run.json> --a <simA> --b <simB>`
-  with non-null `instance.id`, `boot_id`, matched `pair_id`, complete Stage-2
-  AB/BA repeats, identical threads (and identical setting for same-engine
-  version diffs), both `PASS` and non-`NOISY`; cross-file/cross-boot diffs print
-  `N/A (cross-VM)` and forbid transitive anchor division.
-- **End-to-end Gate Canaries**: Tiny `simulators/_canary/Dockerfile` exercising
-  `container -> harness -> load_waveforms() -> verify.py -> JSON` before
-  publication, plus per-adapter CI fixtures.
-- **Invalid-input sanity pairs**: Three malformed decks (missing model, missing
-  `.include`, undefined `.subckt`) each paired with a valid `.tran` control
-  twin. Separate **harness survival** (`PASS`: control `PASS`, invalid finishes
-  within timeout without host/cgroup OOM, row written, `status != PASS`) from
-  **simulator health** (`CRASH` / `KNOWN_UPSTREAM_BUG`, e.g., `ngspice-47`
-  teardown `SIGSEGV` on `undef_subckt.sp`).
-
-### v1.0 — Permanent Core freeze and LTS operations
-
-- **Promotion bar**: Two consecutive, independent, fully executed, timed
-  multi-engine runs on the final `v0.4` schema with zero spec/schema changes
-  (event-driven; zero arbitrary calendar wait).
-- **Anchor freeze**: `ngspice-47` stays frozen as the `v1.x` anchor;
-  `ngspice-48+` enters as an ordinary contestant.
-- **Bit-rot mitigation**: Archive license-permitted decks/PDK subsets off-Git
-  by SHA-256; record APT/AMI/kernel metadata; `fetch.py --check-urls` flags dead
-  upstreams `RETIRED_404` without mutating frozen manifests.
-- **Holdout honesty**: Published UNSEEN decks become `KNOWN`; never claim
-  generalization without fresh org-disjoint holdouts triggered when `>= 3–4`
-  clean PEX decks clear admission.
-- **Steady-state operations (event-driven)**: Symmetric engine refreshes on new
-  public releases or eligible setting PRs (with automatic escalation for any
-  other engine that released since the prior sweep) plus full rebuild
-  verification on every suite/protocol tag.
-- **Epoch boundary (`v1.x -> v2.0`)**: Scoring/schema/analysis-scope changes,
-  hardware retirement (`c8a`), OS major upgrade or anchor replacement starts
-  `v2.0` with one overlap run where feasible; cross-series ratio conversion is
-  forbidden.
-
-### Post-v0.4 Extended Companion Suite (`extended_manifest.json` + `extended_verify.py`)
-
-Strictly isolated from `Core` (never pooled into Core geomeans or `MINOR_REFRESH`).
-Maximum 6 slots, starting with 2 empirically validated provisional `KNOWN` decks
-(Slots 3–6 carry zero obligation to fill; hash manifest, verifier and references
-before any Zams run on either deck):
-
-1. **`ihp_hbt_lna_rc`** (`Arcadia-1/oa-gnss-lna@7c050db1e4`, `Apache-2.0`,
-   `Vcc=1.2 V`, `50 ns`, `tmax=10 ps`): weighted sin/cos + DC + linear-drift
-   least-squares fundamental amplitude at `1.57542 GHz` over last 32 cycles
-   (`<= 1%`) + signed time-averaged `i(vcc)` (`<= 0.5%`).
-2. **`sky130_ook_23k_rc`** (`mattvenn/ook-asic-radio@70033c5f4d`, `Apache-2.0`,
-   23,429 nodes, `500 ns`, `tmax=0.5 ns`, `scale_m: 1e-6`, linear-solve bound
-   54–63%): weighted sin/cos + DC + drift fundamental amplitude at `100 MHz`
-   over last 20 cycles (`<= 2%`) + time-averaged `v(det)` (`<= 5 mV`), with
-   `ref-a`/`ref-b` at `tmax=0.125 ns` (verified `0.0625 ns` convergence `+0.0111%`).
+### v1.0 — `TBD`
+Declared only when multi-PDK, multi-analysis, and multi-oracle infrastructure reach natural long-term stability.

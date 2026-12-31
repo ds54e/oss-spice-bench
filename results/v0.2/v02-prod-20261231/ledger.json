@@ -1,0 +1,47 @@
+{
+  "campaign_id": "v02-prod-20261231",
+  "entries": [
+    {
+      "vm_run_id": "v02-ref-01",
+      "attempt": "vm-1",
+      "hours": 4,
+      "reserved_cents": 308
+    },
+    {
+      "vm_run_id": "v02-pair-xyce",
+      "attempt": "vm-1",
+      "hours": 6,
+      "reserved_cents": 400
+    },
+    {
+      "vm_run_id": "v02-pair-xyce-02",
+      "attempt": "vm-1",
+      "hours": 8,
+      "reserved_cents": 492
+    },
+    {
+      "vm_run_id": "v02-pair-sumac",
+      "attempt": "vm-1",
+      "hours": 5,
+      "reserved_cents": 354
+    },
+    {
+      "vm_run_id": "v02-pair-ohmic",
+      "attempt": "vm-1",
+      "hours": 5,
+      "reserved_cents": 354
+    },
+    {
+      "vm_run_id": "v02-pair-zams",
+      "attempt": "vm-1",
+      "hours": 5,
+      "reserved_cents": 354
+    },
+    {
+      "vm_run_id": "v02-pair-sansho",
+      "attempt": "vm-1",
+      "hours": 5,
+      "reserved_cents": 354
+    }
+  ]
+}
