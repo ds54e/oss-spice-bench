@@ -5,10 +5,21 @@
 FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
 
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl git cmake ninja-build gcc g++ gfortran bison flex libfl-dev \
+    ca-certificates curl git cmake ninja-build gcc-14 g++-14 gfortran-14 bison flex libfl-dev \
     libopenmpi-dev openmpi-bin libopenblas-dev liblapack-dev libsuitesparse-dev libfftw3-dev \
     python3 zstd binutils \
     && rm -rf /var/lib/apt/lists/*
+
+# Use GCC 14 via OpenMPI wrappers to avoid Ubuntu 24.04 GCC 13 AVX-512 Zen 5 SLP vectorizer ICE in Kokkos-Kernels.
+ENV OMPI_CC=gcc-14 OMPI_CXX=g++-14 OMPI_FC=gfortran-14 CC=gcc-14 CXX=g++-14 FC=gfortran-14
+RUN for pair in mpicc:gcc-14 mpicxx:g++-14 mpifort:gfortran-14; do \
+      w=${pair%%:*}; c=${pair#*:}; \
+      actual=$(basename "$("$w" --showme:command)"); \
+      v=$("$w" -dumpfullversion); \
+      printf '%s -> %s (%s)\n' "$w" "$actual" "$v"; \
+      test "$actual" = "$c"; \
+      test "${v%%.*}" = 14; \
+    done
 
 ARG XYCE_COMMIT=a592a42ae7472151d1c8e3bca0ca62d27476f2f3
 ARG TRILINOS_COMMIT=975307431d60d0859ebaa27c9169cbb1d4287513
@@ -67,5 +78,10 @@ RUN chmod +x /usr/local/bin/osb-adapter-run \
     && nm -a /usr/local/xyce/bin/Xyce > /tmp/xyce-nm.txt \
     && ! grep -qE "ParMETIS_V3|METIS_Part|libparmetis|libmetis" /tmp/xyce-nm.txt \
     && rm -f /tmp/xyce-nm.txt \
-    && dpkg-query -W -f='${Package}=${Version}\n' libopenmpi-dev openmpi-bin libopenblas-dev libsuitesparse-dev > /usr/local/share/xyce-sbom.txt
+    && dpkg-query -W -f='${Package}=${Version}\n' gcc-14 g++-14 gfortran-14 \
+        libopenmpi-dev openmpi-bin libopenblas-dev libsuitesparse-dev > /usr/local/share/xyce-sbom.txt \
+    && for c in gcc-14 g++-14 gfortran-14; do \
+        "$c" --version | head -n1; \
+      done >> /usr/local/share/xyce-sbom.txt \
+    && cat /usr/local/share/xyce-sbom.txt
 ENTRYPOINT ["/usr/local/bin/osb-adapter-run"]

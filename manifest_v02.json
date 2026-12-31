@@ -1,6 +1,6 @@
 {
   "schema_version": "oss-spice-bench.manifest/2",
-  "manifest_tag": "manifest-freeze-v0.2",
+  "manifest_tag": "manifest-freeze-v0.2.1",
   "frozen": true,
   "pdk": {
     "name": "sky130A",
