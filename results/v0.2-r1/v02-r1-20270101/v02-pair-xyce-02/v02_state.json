@@ -1,0 +1,186 @@
+{
+  "active_pair_ids": {},
+  "admissions": {
+    "analog-compute-rc-pex": "TIMED_CORE",
+    "automx-cim-rc-pex": "SMOKE",
+    "fdda-cmfb-rc-pex": "SMOKE",
+    "jku-adc-bridge": "TIMED_CORE",
+    "jku-cdac-12b-pex": "TIMED_CORE",
+    "og-ldo-c-pex": "TIMED_CORE",
+    "openram-1k-sram": "INELIGIBLE",
+    "tt06-555-timer-rc-pex": "TIMED_CORE",
+    "tt09-tdc-rc-pex": "TIMED_CORE"
+  },
+  "anchor_walls_8t": {
+    "analog-compute-rc-pex": 20.085914816,
+    "automx-cim-rc-pex": 5.666770575,
+    "fdda-cmfb-rc-pex": 4.569462981,
+    "jku-adc-bridge": 111.498815826,
+    "jku-cdac-12b-pex": 66.99971831,
+    "og-ldo-c-pex": 14.398812091,
+    "tt06-555-timer-rc-pex": 12.602116602,
+    "tt09-tdc-rc-pex": 67.580455152
+  },
+  "boot_id": "73654cae-a61c-487b-8f97-21df4b863678",
+  "completed_blocks": {
+    "jku-cdac-12b-pex|xyce|1": {
+      "outcome": "OK",
+      "pair_id": "f3df7a10e2605064"
+    },
+    "og-ldo-c-pex|xyce|1": {
+      "outcome": "OK",
+      "pair_id": "3bb3d4f8bc21a6c1"
+    },
+    "tt06-555-timer-rc-pex|xyce|1": {
+      "outcome": "OK",
+      "pair_id": "a5b01a6cf7c39f0f"
+    },
+    "tt09-tdc-rc-pex|xyce|1": {
+      "outcome": "OK",
+      "pair_id": "e2c4a13733ffc31f"
+    }
+  },
+  "deck_categories": {
+    "jku-adc-bridge": "COMPAT",
+    "openram-1k-sram": "STRESS"
+  },
+  "deck_cohorts": {
+    "analog-compute-rc-pex": "UNSEEN",
+    "automx-cim-rc-pex": "UNSEEN",
+    "fdda-cmfb-rc-pex": "UNSEEN",
+    "jku-adc-bridge": "KNOWN",
+    "jku-cdac-12b-pex": "KNOWN",
+    "og-ldo-c-pex": "KNOWN",
+    "openram-1k-sram": "KNOWN",
+    "tt06-555-timer-rc-pex": "UNSEEN",
+    "tt09-tdc-rc-pex": "KNOWN"
+  },
+  "deck_oracle_status": {
+    "jku-cdac-12b-pex": "DUAL_ORACLE_VERIFIED",
+    "og-ldo-c-pex": "DUAL_ORACLE_VERIFIED",
+    "tt09-tdc-rc-pex": "DUAL_ORACLE_VERIFIED"
+  },
+  "deck_tmax_s": {
+    "analog-compute-rc-pex": 2e-06,
+    "automx-cim-rc-pex": 2e-11,
+    "fdda-cmfb-rc-pex": 5e-08,
+    "jku-adc-bridge": 1e-10,
+    "jku-cdac-12b-pex": 5e-10,
+    "og-ldo-c-pex": 2.5e-08,
+    "openram-1k-sram": 5e-11,
+    "tt06-555-timer-rc-pex": 1e-07,
+    "tt09-tdc-rc-pex": 5e-11
+  },
+  "deck_tracks": {
+    "analog-compute-rc-pex": "core",
+    "automx-cim-rc-pex": "core",
+    "fdda-cmfb-rc-pex": "core",
+    "jku-adc-bridge": "stress_compat",
+    "jku-cdac-12b-pex": "core",
+    "og-ldo-c-pex": "core",
+    "openram-1k-sram": "stress_compat",
+    "tt06-555-timer-rc-pex": "core",
+    "tt09-tdc-rc-pex": "core"
+  },
+  "default_slots": {
+    "ngspice-47": "klu-1e-3",
+    "xyce": "default-np1"
+  },
+  "disputed_decks": [
+    "openram-1k-sram"
+  ],
+  "engine_highz_failed": {},
+  "fd_oracle_disputed": [],
+  "instance_id": "i-01d88296095532440",
+  "manifest_sha256": "c47d003a3e08be88c1a1ade4fc02fa379ed61cfe2c27b043356c9a4bed8081c3",
+  "page2_tmax_diag": [],
+  "page2_xyce_tight_diag": {
+    "analog-compute-rc-pex": {
+      "accuracy": {},
+      "reason": "container exit 1",
+      "setting": "reltol-3e-5",
+      "status": "CRASH",
+      "tmax_multiplier": 0.5,
+      "verdict": "SINGLE_ORACLE_NGSPICE",
+      "wall_s": 1.351167042
+    },
+    "tt06-555-timer-rc-pex": {
+      "accuracy": {
+        "metrics": {
+          "_supply": {
+            "i(vdd)": {
+              "charge_err_c": 1.5286160522149192e-13,
+              "charge_limit_c": 4.432679103748557e-10,
+              "pct_of_gate": 0.03448515032189503,
+              "worst_window_s": [
+                0.00018699700222300355,
+                0.00022392777319494054
+              ]
+            }
+          },
+          "v(do_out)": {
+            "amp_pct_of_gate": 0.017525286162461264,
+            "amplitude_v": 2.513458382650969,
+            "duty_pct": 57.761988378696905,
+            "duty_pct_of_gate": 0.09067348240705542,
+            "freq_err_ppm": 0.6374913748790438,
+            "freq_pct_of_gate": 0.06374913748790438,
+            "frequency_hz": 135387.9624762017,
+            "observed_max_dt_s": 5.0000000000001215e-08,
+            "period_spread_pct": 0.0002766442026506572,
+            "ref_amplitude_v": 2.5134539777509475,
+            "ref_duty_pct": 57.76244174610894,
+            "ref_frequency_hz": 135388.04878491507,
+            "ref_period_spread_pct": 0.0016240763504844625
+          }
+        },
+        "status": "PASS"
+      },
+      "reason": null,
+      "setting": "reltol-3e-5",
+      "status": "PASS",
+      "tmax_multiplier": 0.5,
+      "verdict": "DUAL_ORACLE_VERIFIED",
+      "wall_s": 32.636878783
+    }
+  },
+  "ref_basis_sha256": "02a7d6449ae8a8a79ebc5480c86a25944be6fffe86cb47d81ef61bd18883baa5",
+  "run_id": "v02-pair-xyce-02",
+  "selection_origin": "author-selected (local KNOWN, no external RFC; open PR window)",
+  "selections": {
+    "ngspice-47": {
+      "qualified": true,
+      "setting": "klu-1e-4",
+      "status": "ANCHOR"
+    },
+    "xyce": {
+      "p_max": 3,
+      "pass_decks": [
+        "jku-cdac-12b-pex",
+        "og-ldo-c-pex",
+        "tt09-tdc-rc-pex"
+      ],
+      "qualified": true,
+      "setting": "reltol-1e-4-np1",
+      "slot_index": 0,
+      "stage1_geomean_s": 139.168127968614,
+      "status": "QUALIFIED"
+    }
+  },
+  "slot_metadata": {},
+  "slots_by_engine": {
+    "ngspice-47": [
+      "klu-1e-4"
+    ],
+    "xyce": [
+      "reltol-1e-4-np1"
+    ]
+  },
+  "slots_sha256": "3b7a49e0e389c2c262e3b70e8a711248ebaea86344e42119e1484b20a5c01b13",
+  "stage1_status": {
+    "xyce|reltol-1e-4-np1|jku-cdac-12b-pex": "PASS",
+    "xyce|reltol-1e-4-np1|og-ldo-c-pex": "PASS",
+    "xyce|reltol-1e-4-np1|tt09-tdc-rc-pex": "PASS"
+  },
+  "step0_quarantined": {}
+}

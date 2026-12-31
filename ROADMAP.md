@@ -2,16 +2,17 @@
 
 # oss-spice-bench roadmap
 
-All four parties unanimously approved this roadmap (`4/4 LOCK`). Published releases (`results-v0.1`, `results-v0.2`) remain permanently immutable Git archives:
+All four parties unanimously approved this roadmap (`4/4 LOCK`). Published releases (`results-v0.1`, `results-v0.2`, `results-v0.2-r1`) remain permanently immutable Git archives:
 
 - **v0.1 (`results-v0.1`)**: [`results/v0.1/SUMMARY.md`](results/v0.1/SUMMARY.md) (`ngspice-47` vs `Zams v0.61.0`, `manifest-freeze-v0.1`).
 - **v0.2 (`results-v0.2`)**: [`results/v0.2/SUMMARY.md`](results/v0.2/SUMMARY.md) (6-engine SKY130 scoreboard: `ngspice-47`, `Sumac v0.1.1`, `Xyce 7.10.0`, `Ohmic v0.2.0+96`, `Sansho v0.1.0`, `Zams v0.70.0`, `manifest-freeze-v0.2.1`).
+- **v0.2-r1 (`results-v0.2-r1`)**: [`results/v0.2-r1/SUMMARY.md`](results/v0.2-r1/SUMMARY.md) (6/6 All-Native SKY130 refresh: `Zams v0.75.0` All-Native `vx` + `Ohmic 0.3.0` `gear-1e-4` merged with reused `v0.2.1` Pair VMs on identical `ref_basis_sha256`, `manifest-freeze-v0.2.2`).
 
 ## Strategic philosophy (`v0.3+`)
 
 **Ideal benchmark design and 100% open transparency take priority over backward compatibility (`v1.0 = TBD`).**
 
-- **Historical preservation vs code freedom**: Published tags (`results-v0.1`, `results-v0.2`, and planned `results-v0.2-r1`) and their manifests, Dockerfiles, and scripts remain archived verbatim forever. Starting at `v0.3`, the codebase carries **zero backward-compatibility shims**, never mixes cross-epoch speed ratios, and evolves cleanly toward the ideal OSS SPICE benchmark.
+- **Historical preservation vs code freedom**: Published tags (`results-v0.1`, `results-v0.2`, `results-v0.2-r1`) and their manifests, Dockerfiles, and scripts remain archived verbatim forever. Starting at `v0.3`, the codebase carries **zero backward-compatibility shims**, never mixes cross-epoch speed ratios, and evolves cleanly toward the ideal OSS SPICE benchmark.
 - **100% open, pre-vetted corpus (`v0.3+`)**: Following open engineering benchmark norms (*SuiteSparse, OpenROAD, EPFL, LLVM test-suite*), `v0.3+` permanently retires hidden `UNSEEN` decks, `UNSEEN_DEFERRED`/`UNSEEN_INSUFFICIENT`, Stage-1 `K=4` corpus sweeps, `local_known_selection.json`, pre-commit candidate hiding, and `drand` beacons. Open-corpus scores never claim "unseen holdout generalization".
 - **Pure OSS, Linux x86_64, CPU only**: Permanent exclusions cover proprietary EDA tools, closed freeware (`LTspice`, `QSPICE`, `SPICE OPUS`, `PAN`), non-commercial or source-available engines (`RSpice`, `VAJAX`), repositories with `NOASSERTION`, GPU or macOS proprietary-runtime forks (`ngspice-cuda`, `ngspice-accel`, `zyce-accel`), and dialect-converted netlist tracks (`VACASK`).
 
@@ -31,7 +32,7 @@ External OSS SPICE engines beyond the `v0.2` 6-engine roster (`ngspice-47`, `Xyc
 
 | Engine | License | Current Status | Rationale / Next Path |
 | :--- | :--- | :--- | :--- |
-| **`neospice`** (`v0.3.0`) | `MIT` | **Ready for `v0.3` SKY130 Adapter** | Verified `2026-12-31`: High-Z Canary PASS, 11/11 SKY130A Step-0 PASS, `tt09-tdc-rc-pex` PASS in `97.4 s` (`0.90–2.50 ps` edge error); `og-ldo-c-pex` hit B-source parse error (`missing ')' in V()`). Formal adapter lands in `v0.3` (or `v0.2-r1` if `>= 2/3` KNOWN Core clears within the 7-day window). |
+| **`neospice`** (`v0.3.0`) | `MIT` | **Ready for `v0.3` SKY130 Adapter** | Verified locally: High-Z Canary PASS (`0.0 V` droop), SKY130A `nfet_01v8` PASS, `tt09-tdc-rc-pex` PASS in `97.5 s` (`0.90–2.50 ps` edge error), plus Snowball SKY130 RC-PEX decks (`r2rvc-hv` `5.79 s`, `sensor-decoder` `26.3 s`, `csdac255` `147.1 s`); `og-ldo-c-pex` hit B-source parse error (`missing ')' in V()`). Formal adapter scheduled for `v0.3`. |
 | **`ElectronSim`** (`v0.1.3`) | `MIT` | **Ready for `v0.4` IHP SG13G2** | Verified `2026-12-31` on unmodified IHP SG13G2 `cornerMOSlv.lib` `mos_tt` + 5 simultaneous `openvaf-r` OSDI 0.4 modules: High-Z PASS, 15-digit DC OP match (`9.47e-16` rel diff), inverter `.tran` RMSE `0.334 mV` in `31 ms`. Primary IHP contestant in `v0.4`. |
 | **`kirimaspice`** (`v0.0.6`) | `Apache-2.0` | **Tier-1 Watch** | C++23 + KLU + BSIM4 + OSDI 0.5; blocked on both SKY130A and IHP SG13G2 by `.INCLUDE` inside `.LIB`, single `--osdi` limit, and missing `.model` OSDI indirection. |
 | **`FastSpice`** (`v1.2.0`) | `MIT-0` | **Blocked on `.lib` Dialect** | LTspice dialect rejects `.lib "<file>" tt`. Re-check once HSPICE/ngspice `.lib <file> <section>` lands. |
@@ -108,10 +109,9 @@ Stage-0 reference caching, `bench.result/2`, `assert_swap_zero()`, host-owned ti
 ### v0.2 — 6-engine SKY130 scoreboard (Published: `manifest-freeze-v0.2.1` / `results-v0.2`)
 Canonical 6-engine SKY130 campaign on AWS `c8a.2xlarge` (`ngspice-47`, `Sumac v0.1.1`, `Xyce 7.10.0`, `Ohmic v0.2.0+96`, `Sansho v0.1.0`, `Zams v0.70.0`), verified by independent `verify_step7.py` (183 merged Pair rows, cross-VM anchor spread `0.11%–2.10%`) and published verbatim under [`results/v0.2/SUMMARY.md`](results/v0.2/SUMMARY.md).
 
-### `results-v0.2-r1` — Final `v0.2`-era All-Native refresh (Immediate)
-- Executes on `v0.2`'s `c8a.2xlarge` / `gcc-13` anchor epoch to remain directly comparable with `results-v0.2` (7-day execution window from `v0.2-r1-plan` tag; cancelled into `v0.3` if not shipped within 14 calendar days).
-- Symmetric upstream check across all 6 engines, re-running updated engines ONLY: **`Zams v0.75.0+`** built All-Native from pinned tag source (`-C target-cpu=native` + `prepare_bsim4_ecl.py --march native`, passing 4 mandatory pre-`r1` gates: `1T==4T==8T` 0-ULP, High-Z Canary, Step-0, `<= 14 GiB` clean build or verified `m8a` `FALLBACK_BUILD`) with official K=4 `["default", "ax", "mx", "vx"]`, plus latest **`Ohmic`** commit; reuses `v02-ref-01/ref_state.json.gz` and unchanged Pair VMs (`Xyce`/`Sumac`/`Sansho`).
-- Includes unscored local `KNOWN Core` portable-vs-native A/B appendix (`Zams` same tag). `neospice v0.3.0` joins only if `>= 2/3` KNOWN Core passes within window; otherwise enters `v0.3`.
+### `results-v0.2-r1` — Final `v0.2`-era All-Native refresh (Published: `manifest-freeze-v0.2.2` / `results-v0.2-r1`)
+- Executed on `v0.2`'s `c8a.2xlarge` / `gcc-13` anchor epoch (`ref_basis_sha256 = 02a7d6449ae8...`), achieving 6/6 All-Native ISA parity across all benchmarked engines (`Zams v0.75.0` All-Native `vx` [`KNOWN Core 2/3, 0.479×`] + `Ohmic 0.3.0` `gear-1e-4` [`UNSEEN 1/2, KNOWN 2/3, 0.916×`], reusing `v02-ref-01` and unchanged `Xyce`/`Sumac`/`Sansho` Pair VMs; 198 merged Pair rows, cross-VM anchor spread `0.11%–1.47%` `OK`). Published verbatim under [`results/v0.2-r1/SUMMARY.md`](results/v0.2-r1/SUMMARY.md).
+- `neospice v0.3.0` (`MIT`) verified locally (`tt09-tdc-rc-pex` PASS `97.5 s`, plus Snowball SKY130 RC-PEX decks `r2rvc-hv` `5.79 s`, `sensor-decoder` `26.3 s`, `csdac255` `147.1 s`); scheduled for formal adapter onboarding in `v0.3`.
 
 ### v0.3 — Clean-Slate All-Open `osb/3`, `m8a`/`gcc-14`, Multi-Oracle & Dolan–Moré + SKY130 Core (8 decks) & Large v1
 - **Wave 1 (`SKY130 Core`)**: Lean `osb/` rewrite (`~1.5–2.5k` LOC) + `osb diff` + `osb replay`, uniform `m8a.2xlarge` / `gcc-14` / pinned Rust (pre-verifying `ngspice` + `bsim4_ecl.osdi` on `gcc-14`), Option 1 `RECOMMENDED` + `DEFAULT` settings, Zero-Zams Two-Phase Admission across unified pool (`v0.2` + 12 Snowball SKY130 real-PEX -> 8 decks), 4 Primary Views, formal `neospice` adapter.

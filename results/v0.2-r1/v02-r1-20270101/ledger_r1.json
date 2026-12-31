@@ -1,0 +1,17 @@
+{
+  "campaign_id": "v02-r1-20270101",
+  "entries": [
+    {
+      "vm_run_id": "v02-r1-pair-zams",
+      "attempt": "vm-1",
+      "hours": 5,
+      "reserved_cents": 354
+    },
+    {
+      "vm_run_id": "v02-r1-pair-ohmic",
+      "attempt": "vm-1",
+      "hours": 5,
+      "reserved_cents": 354
+    }
+  ]
+}

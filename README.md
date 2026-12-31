@@ -4,9 +4,10 @@ The Zams author maintains this benchmark with AI assistance and uses public rele
 
 > Reproducible end-to-end wall-clock and accuracy benchmarks for open-source SPICE simulators on real OpenPDK circuits.
 
-- **Latest published results (`v0.2`, 6 SKY130 engines on AWS `c8a.2xlarge`)**: [results/v0.2/SUMMARY.md](results/v0.2/SUMMARY.md) (frozen tag `manifest-freeze-v0.2.1` / `results-v0.2`).
+- **Latest published results (`v0.2-r1`, 6 SKY130 engines, 6/6 All-Native on AWS `c8a.2xlarge`)**: [results/v0.2-r1/SUMMARY.md](results/v0.2-r1/SUMMARY.md) (frozen tag `manifest-freeze-v0.2.2` / `results-v0.2-r1`).
+- **Baseline `v0.2` results (`results-v0.2`)**: [results/v0.2/SUMMARY.md](results/v0.2/SUMMARY.md) (`manifest-freeze-v0.2.1` / `results-v0.2`).
 - **Historical `v0.1` results (`ngspice-47` vs `Zams v0.61.0`)**: [results/v0.1/SUMMARY.md](results/v0.1/SUMMARY.md) (`results-v0.1`).
-- The [roadmap](ROADMAP.md) covers the `results-v0.2-r1` All-Native refresh, licensing policy, and the `v0.3+` clean-slate All-Open architecture (`m8a.2xlarge`, `gcc-14`, Multi-Oracle + Dolan–Moré, Large/Scaling, IHP SG13G2, Multi-Analysis, PVT/MC). See [docs/COMPATIBILITY_NOTES.md](docs/COMPATIBILITY_NOTES.md) for unmodified SKY130A PDK compatibility notes and pre-freeze methodology disclosures.
+- The [roadmap](ROADMAP.md) covers licensing policy and the `v0.3+` clean-slate All-Open architecture (`m8a.2xlarge`, `gcc-14`, Multi-Oracle + Dolan–Moré, Large/Scaling, IHP SG13G2, Multi-Analysis, PVT/MC). See [docs/COMPATIBILITY_NOTES.md](docs/COMPATIBILITY_NOTES.md) for unmodified SKY130A PDK compatibility notes and pre-freeze methodology disclosures.
 
 ## Scope: Open-Source Simulators Only
 
@@ -121,9 +122,11 @@ Add `--resume` to the last command to continue. Every process needs its entire t
 
 The runner budgets five hours for a track, leaving an hour for setup and probes. If all distinct configurations at their timeout limits would exceed that budget, the default and global roles get separate checkpoints. Each role gets its own complete paired warmup and measurements, even when one simulator has the same setting in both roles. A noisy measured row immediately creates `noisy.done`. After the original campaign completes, the operator starts at most one fresh paired rerun within the remaining budget. Use the same `--resume` command if that rerun is interrupted. Preserve all attempts.
 
-## Reading the results
+## Reading the results (`v0.1` Protocol; see `results/v0.2-r1/SUMMARY.md` for `v0.2` / `v0.2-r1`)
 
-Each simulator observation follows [result.schema.json](result.schema.json). For one attempt, run `python3 bench.py --report work/attempt`. For the campaign report, pass the parent directory containing the downloaded `vm-*` and `rerun-*` folders and their `.done` files. This combines only complete timing tracks from the original campaign. Add `--rerun` to report the rerun separately with the original preparation data. Keep both raw observations and reports. Exclude `resume-index.json` from publication.
+> Note: The bulleted runner notes below describe the archived `v0.1` (`manifest.json`) two-engine protocol. For the current 6-engine `v0.2` / `v0.2-r1` Pair-VM ABBA (`1w+4m`) protocol—including `Xyce 7.10.0`, `Sumac`, `Ohmic`, `Sansho`, and `Zams`—see [results/v0.2-r1/SUMMARY.md](results/v0.2-r1/SUMMARY.md) and [ROADMAP.md](ROADMAP.md).
+
+Each `v0.1` simulator observation follows [result.schema.json](result.schema.json). For one attempt, run `python3 bench.py --report work/attempt`. For the campaign report, pass the parent directory containing the downloaded `vm-*` and `rerun-*` folders and their `.done` files. This combines only complete timing tracks from the original campaign. Add `--rerun` to report the rerun separately with the original preparation data. Keep both raw observations and reports. Exclude `resume-index.json` from publication.
 
 - Step 0 checks both MOS polarities, gate capacitance, resistor DC and AC, and both capacitor frequencies. It checks ngspice linkage to `libgomp` and requires at least eight observed threads on a separate 64-NFET transient. `parity.json` records the measurements. MOS failures stop scoring. A passive failure quarantines only decks using that family in the asset or stimulus. `quarantine.json` lists those exclusions, which stay in the denominator.
 - Ref A and B each have a 3600-second timeout. Missing references are reported as unavailable with the underlying failure. Only disagreement between the two ngspice trajectories yields `DISPUTED`. Tightened Zams disagreement stays in coverage as `ZAMS_REF_MISMATCH`. Explicit Zams non-convergence is `INCONCLUSIVE`. Failed admission runs appear under `INELIGIBLE` with a reason. If no KNOWN deck qualifies, only default pairs run on eligible holdouts.
@@ -133,6 +136,6 @@ Each simulator observation follows [result.schema.json](result.schema.json). For
 
 ## Reproducible simulator PRs
 
-Xyce is **NOT_TESTED** in v0.1. Dockerfile PR welcome. Do not call it unsupported without a published incompatibility log.
+`Xyce` was **NOT_TESTED** in archived `v0.1` and is fully benchmarked (`Xyce 7.10.0`) from `v0.2` onward alongside `Sumac`, `Ohmic`, `Sansho`, and `Zams` (see `simulators/`). Additional pure-OSS simulator adapter PRs are welcome; do not call any simulator unsupported without a published incompatibility log.
 
 Fork the frozen tag and submit one reproducible PR. Include the simulator release, immutable public URL, license, source and binary SHA-256, native build flags, exact argv, init file and thread controls. Add adapter tests for solver selection, effective threads and the same saved signals. Include the manifest hash, deck IDs, parity and reference logs, raw-output instructions, all statuses and complete commands to reproduce. Keep the gates and cohorts unchanged. Qualify new ngspice flags or a Xyce adapter on KNOWN only, then apply the selected setting unchanged to UNSEEN. Do not attach proprietary inputs or prebuilt images.
