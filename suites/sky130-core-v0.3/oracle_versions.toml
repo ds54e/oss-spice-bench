@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+# Frozen non-Zams accredited oracles for v0.3 SKY130 Core (Zero-Zams Invariant).
+suite_id = "sky130-core-v0.3"
+pdk = "sky130A"
+pdk_commit = "sky130-fa87f8f4bbcc7255b6f0c0fb506960f531ae2392"
+corner = "tt"
+temperature_c = 27
+vdd_v = 1.8
+mc_mm_switch = 0
+mc_pr_switch = 0
+floor_oracle_priority = ["ngspice-47", "xyce", "ohmic"]
+agree_max_fraction = 0.20
+
+[oracles.ngspice-47]
+version = "47"
+pinned_commit = "894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f"
+model_backend = "builtin_c_bsim4_plus_osdi"
+tight_setting = "klu-reltol-3e-5-tmax-half"
+spdx_license = "BSD-3-Clause"
+
+[oracles.xyce]
+version = "Release-7.10.0"
+pinned_commit = "a592a42ae7472151d1c8e3bca0ca62d27476f2f3"
+model_backend = "builtin_cpp_bsim4"
+tight_setting = "reltol-3e-5-tmax-half-np1"
+spdx_license = "GPL-3.0-only"
+
+[oracles.ohmic]
+version = "0.3.0-head"
+pinned_commit = "fe440b65a744d7b835e52851b102c3cd959ada24"
+model_backend = "native_va_hdl"
+tight_setting = "gear-3e-5-tmax-half"
+spdx_license = "Apache-2.0"
