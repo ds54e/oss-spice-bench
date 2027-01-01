@@ -123,6 +123,56 @@ def main(argv: list[str] | None = None) -> int:
     p_v4r.add_argument("--lineage", type=Path, default=Path(__file__).resolve().parent.parent / "LINEAGE.toml")
     p_v4r.add_argument("--published-dir", type=Path, default=None)
 
+    p_v4vm = sub.add_parser("v04-run-vm", help="osb/4 unified guest VM runner (local worker or AWS m8a.2xlarge)")
+    p_v4vm.add_argument("--manifest", type=Path, required=True)
+    p_v4vm.add_argument("--campaign-id", required=True)
+    p_v4vm.add_argument("--vm-id", required=True)
+    p_v4vm.add_argument("--out-dir", type=Path, required=True)
+    p_v4vm.add_argument("--work-dir", type=Path, required=True)
+    p_v4vm.add_argument("--runtime", choices=("docker", "podman"), default="docker")
+    p_v4vm.add_argument("--image-map", type=Path, required=True, help="JSON mapping engine_id -> container image")
+    p_v4vm.add_argument("--pdk-dir", type=Path, default=None)
+    p_v4vm.add_argument("--osdi-dir", type=Path, default=None)
+    p_v4vm.add_argument("--pdk-stage-dir", type=Path, default=None)
+    p_v4vm.add_argument("--decks", default=None, help="Optional comma-separated subset of deck IDs")
+    p_v4vm.add_argument("--engines", default=None, help="Optional comma-separated roster override")
+    p_v4vm.add_argument("--deck-cache-dir", type=Path, default=None)
+    p_v4vm.add_argument("--phase-role", default="ALL_PHASES_INTERLEAVED")
+    p_v4vm.add_argument("--prior-ref-waveforms", type=Path, default=None)
+    p_v4vm.add_argument("--exec-wrapper", type=Path, default=None)
+    p_v4vm.add_argument("--calib-bin", type=Path, required=True)
+    p_v4vm.add_argument("--calib-quick", action="store_true")
+    p_v4vm.add_argument("--threads", type=int, default=8)
+    p_v4vm.add_argument("--cpus", type=int, default=8)
+    p_v4vm.add_argument("--memory-gb", type=int, default=24)
+    p_v4vm.add_argument("--timeout-s", type=int, default=None)
+    p_v4vm.add_argument("--mandatory-self-conv", default=None, help="Comma-separated deck IDs requiring tmax/2")
+    p_v4vm.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
+
+    p_v4mc = sub.add_parser("v04-merge-core", help="Merge N osb/4 Core VM bundles into one campaign bundle")
+    p_v4mc.add_argument("--vm-dir", type=Path, action="append", required=True)
+    p_v4mc.add_argument("--out-dir", type=Path, required=True)
+    p_v4mc.add_argument("--lineage", type=Path, default=Path(__file__).resolve().parent.parent / "LINEAGE.toml")
+    p_v4mc.add_argument("--expected-decks", default=None, help="Optional comma-separated canonical deck list")
+
+    p_v4ml = sub.add_parser("v04-merge-large", help="Merge osb/4 Large split-phase VM bundles")
+    p_v4ml.add_argument("--campaign-id", required=True)
+    p_v4ml.add_argument("--suite-id", required=True)
+    p_v4ml.add_argument(
+        "--bundles-json",
+        type=Path,
+        default=None,
+        help="JSON list of per-deck phase bundle maps ([{PHASE_A_REFERENCE, PHASE_C_TIMED_EXCLUSIVE, ...}])",
+    )
+    p_v4ml.add_argument("--phase-a", type=Path, default=None, help="Single-deck convenience: PHASE_A_REFERENCE bundle")
+    p_v4ml.add_argument("--phase-a2", type=Path, default=None, help="Single-deck convenience: PHASE_A2_SELFCONV bundle")
+    p_v4ml.add_argument("--phase-b", type=Path, default=None, help="Single-deck convenience: PHASE_B_DEFAULT bundle")
+    p_v4ml.add_argument("--phase-c", type=Path, default=None, help="Single-deck convenience: PHASE_C_TIMED_EXCLUSIVE bundle")
+    p_v4ml.add_argument("--dedup-json", type=Path, default=None, help="Optional JSON default_same_as_recommended map")
+    p_v4ml.add_argument("--quarantined-audits", type=Path, default=None, help="Optional JSON list of quarantined static audits")
+    p_v4ml.add_argument("--out-dir", type=Path, required=True)
+    p_v4ml.add_argument("--lineage", type=Path, default=Path(__file__).resolve().parent.parent / "LINEAGE.toml")
+
     args = p.parse_args(argv)
 
     if args.cmd == "admit":
@@ -301,6 +351,86 @@ def main(argv: list[str] | None = None) -> int:
             print(f"OSB4_REPLAY_OK: byte-identical match ({res['n_decks']} decks, sha={res['report_sha256'][:12]})")
         else:
             sys.stdout.write(res["summary_md"])
+        return 0
+
+    if args.cmd == "v04-run-vm":
+        from .v04_guest import run_osb4_guest_vm
+        img_map = strict_json_loads(args.image_map.read_text(encoding="utf-8"))
+        decks = [x.strip() for x in args.decks.split(",") if x.strip()] if args.decks else None
+        engines = [x.strip() for x in args.engines.split(",") if x.strip()] if args.engines else None
+        sc_decks = [x.strip() for x in args.mandatory_self_conv.split(",") if x.strip()] if args.mandatory_self_conv else None
+        res = run_osb4_guest_vm(
+            repo_root=args.repo_root,
+            manifest_path=args.manifest,
+            campaign_id=args.campaign_id,
+            vm_id=args.vm_id,
+            out_dir=args.out_dir,
+            work_dir=args.work_dir,
+            runtime=args.runtime,
+            engine_images=img_map,
+            pdk_dir=args.pdk_dir,
+            osdi_dir=args.osdi_dir,
+            pdk_stage_dir=args.pdk_stage_dir,
+            deck_ids=decks,
+            roster_override=engines,
+            deck_cache_dir=args.deck_cache_dir,
+            phase_role=args.phase_role,
+            prior_ref_waveforms_path=args.prior_ref_waveforms,
+            exec_wrapper=args.exec_wrapper,
+            calib_bin=args.calib_bin,
+            calib_quick=args.calib_quick,
+            threads=args.threads,
+            cpus=args.cpus,
+            memory_gb=args.memory_gb,
+            timeout_s=args.timeout_s,
+            mandatory_self_conv_decks=sc_decks,
+        )
+        print(f"OSB4_VM_RUN_OK: vm_id={args.vm_id} out={args.out_dir}")
+        return 0
+
+    if args.cmd == "v04-merge-core":
+        from .v04_campaign import merge_osb4_core_vm_bundles
+        exp_decks = [x.strip() for x in args.expected_decks.split(",") if x.strip()] if args.expected_decks else None
+        res = merge_osb4_core_vm_bundles(
+            args.vm_dir, lineage_path=args.lineage, out_dir=args.out_dir, expected_deck_ids=exp_decks
+        )
+        print(f"OSB4_MERGE_CORE_OK: n_vms={res['campaign_manifest']['n_vms']} n_decks={res['campaign_manifest']['n_decks']} out={args.out_dir}")
+        return 0
+
+    if args.cmd == "v04-merge-large":
+        from .v04_large_split import merge_osb4_large_phase_bundles
+        if args.bundles_json is not None:
+            require(
+                args.phase_a is None and args.phase_c is None and args.phase_a2 is None and args.phase_b is None,
+                "do not mix --bundles-json with --phase-a/--phase-a2/--phase-b/--phase-c",
+            )
+            deck_bundles = strict_json_loads(args.bundles_json.read_text(encoding="utf-8"))
+        else:
+            require(
+                args.phase_a is not None and args.phase_c is not None,
+                "v04-merge-large requires either --bundles-json or (--phase-a and --phase-c)",
+            )
+            entry: dict[str, Path] = {
+                "PHASE_A_REFERENCE": args.phase_a,
+                "PHASE_C_TIMED_EXCLUSIVE": args.phase_c,
+            }
+            if args.phase_a2 is not None:
+                entry["PHASE_A2_SELFCONV"] = args.phase_a2
+            if args.phase_b is not None:
+                entry["PHASE_B_DEFAULT"] = args.phase_b
+            deck_bundles = [entry]
+        dedup_map = strict_json_loads(args.dedup_json.read_text(encoding="utf-8")) if args.dedup_json else None
+        q_audits = strict_json_loads(args.quarantined_audits.read_text(encoding="utf-8")) if args.quarantined_audits else None
+        res = merge_osb4_large_phase_bundles(
+            campaign_id=args.campaign_id,
+            suite_id=args.suite_id,
+            lineage_path=args.lineage,
+            out_dir=args.out_dir,
+            deck_phase_bundles=deck_bundles,
+            default_same_as_recommended=dedup_map,
+            quarantined_static_audits=q_audits,
+        )
+        print(f"OSB4_MERGE_LARGE_OK: out={args.out_dir}")
         return 0
 
     return 1
