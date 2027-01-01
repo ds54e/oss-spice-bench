@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+[[models]]
+name = "ihp-psp103-osdi"
+spdx = "LicenseRef-Si2-CMC-PSP103"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/psp103 compiled via openvaf-r (Apache-2.0/MIT)"
+may_run = true
+may_redistribute = true
+may_publish = true
+notes = "OpenVAF OSDI 0.4 module; free-of-charge redistribution + retain notice."
+
+[[models]]
+name = "ihp-r3-cmc-osdi"
+spdx = "ECL-2.0"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/r3_cmc compiled via openvaf-r"
+may_run = true
+may_redistribute = true
+may_publish = true
+
+[[models]]
+name = "ihp-vbic-1p3-osdi"
+spdx = "ECL-2.0"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/vbic_1p3 compiled via openvaf-r"
+may_run = true
+may_redistribute = true
+may_publish = true

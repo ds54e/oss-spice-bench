@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""v0.4 ElectronSim container adapter (strict setting allowlist, POSIX signal preservation, fail-closed CSV->SPICE3 raw)."""
+# SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+ALLOWED_SETTINGS = {
+    "default": (),
+    "reltol-3e-5": ("reltol=3e-5",),
+    "reltol-1e-4": ("reltol=1e-4",),
+    "gear-1e-4": ("method=gear", "reltol=1e-4"),
+}
+
+_REL_INC_RE = re.compile(
+    r'^(\s*\.(include|inc|lib)\s+)(?:"([^"]+)"|\'([^\']+)\'|([^\s"\']+))(.*)$',
+    re.IGNORECASE,
+)
+
+
+def _absolutize_relative_includes(text: str, base_dir: Path) -> str:
+    """Resolve relative .include/.inc/.lib file paths (including quoted paths with spaces).
+
+    Leaves 1-argument `.lib <SECTION>` declarations untouched!
+    """
+    out: list[str] = []
+    for line in text.splitlines():
+        m = _REL_INC_RE.match(line)
+        if m:
+            prefix, directive, q_dbl, q_sgl, bare, rest = m.groups()
+            target = q_dbl if q_dbl is not None else (q_sgl if q_sgl is not None else bare)
+            # `.lib <SECTION>` (ignoring trailing `$`/` ;` comments) is a section declaration, NOT a file path!
+            rest_code = re.split(r"[\$;]", rest, maxsplit=1)[0].strip()
+            if directive.lower() == "lib" and not rest_code:
+                out.append(line)
+                continue
+            if target and not target.startswith("/"):
+                resolved = str((base_dir / target).resolve())
+                quote = '"' if q_dbl is not None else ("'" if q_sgl is not None else '"')
+                out.append(f"{prefix}{quote}{resolved}{quote}{rest}")
+                continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def inject_spice_options(text: str, setting: str, *, base_dir: Path | None = None) -> str:
+    key = (setting or "default").strip().lower()
+    if key not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported ElectronSim setting {setting!r}; allowed: {sorted(ALLOWED_SETTINGS)}")
+    opts = ALLOWED_SETTINGS[key]
+    if not opts:
+        return text
+    if base_dir is not None:
+        text = _absolutize_relative_includes(text, base_dir)
+    lines = text.splitlines()
+    card = ".options " + " ".join(opts)
+    for idx in range(len(lines) - 1, -1, -1):
+        if lines[idx].strip().lower() == ".end":
+            lines.insert(idx, card)
+            return "\n".join(lines) + "\n"
+    return text + "\n" + card + "\n"
+
+
+def _expand_osdi_args(raw_list: list[str]) -> list[str]:
+    out: list[str] = []
+    for item in raw_list:
+        for tok in item.split(","):
+            tok = tok.strip()
+            if tok:
+                out.append(tok)
+    return out
+
+
+def csv_to_spice3_raw(csv_path: Path, raw_path: Path, *, title: str = "electronsim") -> None:
+    """Fail-closed conversion of ElectronSim tran.csv into SPICE3 binary real raw readable by verify.read_plots()."""
+    with csv_path.open("r", encoding="utf-8", newline="") as fh:
+        reader = csv.reader(fh)
+        header = [h.strip() for h in next(reader)]
+        if len(header) < 2:
+            raise ValueError(f"tran.csv has <2 columns: {header}")
+        if header[0].lower() not in ("time", "t", "time(s)"):
+            raise ValueError(f"tran.csv column 0 must be time axis, got {header[0]!r}")
+        rows: list[list[float]] = []
+        for row_idx, row in enumerate(reader, start=2):
+            if not row or all(not c.strip() for c in row):
+                continue
+            if len(row) != len(header):
+                raise ValueError(f"tran.csv line {row_idx}: expected {len(header)} cols, got {len(row)}")
+            parsed = [float(x) for x in row]
+            if not all(math.isfinite(v) for v in parsed):
+                raise ValueError(f"tran.csv line {row_idx}: non-finite value detected")
+            rows.append(parsed)
+    if not rows:
+        raise ValueError(f"tran.csv contains 0 data rows: {csv_path}")
+
+    var_lines: list[str] = []
+    for idx, col in enumerate(header):
+        cl = col.lower()
+        if idx == 0:
+            vname, vtype = "time", "time"
+        elif cl.startswith("i(") or cl.endswith("#branch"):
+            vname, vtype = cl, "current"
+        else:
+            vname = cl if cl.startswith("v(") else f"v({cl})"
+            vtype = "voltage"
+        var_lines.append(f"\t{idx}\t{vname}\t{vtype}")
+
+    hdr = (
+        f"Title: {title}\n"
+        f"Date: 2027-01-01\n"
+        f"Plotname: Transient Analysis\n"
+        f"Flags: real\n"
+        f"No. Variables: {len(header)}\n"
+        f"No. Points: {len(rows)}\n"
+        f"Variables:\n"
+        + "\n".join(var_lines)
+        + "\nBinary:\n"
+    ).encode("ascii")
+
+    raw_path.parent.mkdir(parents=True, exist_ok=True)
+    packer = struct.Struct("=" + "d" * len(header))
+    with raw_path.open("wb") as out:
+        out.write(hdr)
+        for vals in rows:
+            out.write(packer.pack(*vals))
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--deck", type=Path, required=True)
+    p.add_argument("--raw", type=Path, required=True)
+    p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--setting", default="default")
+    p.add_argument("--osdi", action="append", default=[])
+    args = p.parse_args()
+
+    deck_abs = args.deck.resolve()
+    home = Path(os.environ.get("HOME", "/work/home"))
+    home.mkdir(parents=True, exist_ok=True)
+
+    # Fresh temporary directory per invocation prevents stale tran.csv reuse across runs!
+    with tempfile.TemporaryDirectory(dir=home, prefix="esim_run_") as tmp_dir:
+        tdir = Path(tmp_dir)
+        deck_path = deck_abs
+        if (args.setting or "default").strip().lower() != "default":
+            adapted_text = inject_spice_options(
+                deck_abs.read_text(encoding="utf-8"), args.setting, base_dir=deck_abs.parent
+            )
+            deck_path = tdir / "electronsim_deck.sp"
+            deck_path.write_text(adapted_text, encoding="utf-8")
+
+        out_dir = tdir / "out"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        cmd = ["electronsim", str(deck_path), "--device", "cpu", "--out", str(out_dir)]
+        for mod in _expand_osdi_args(args.osdi):
+            cmd.extend(["--osdi", mod])
+
+        env = dict(os.environ)
+        env["RAYON_NUM_THREADS"] = str(args.threads)
+        env["OMP_NUM_THREADS"] = "1"
+
+        cp = subprocess.run(cmd, env=env, cwd=str(deck_abs.parent))
+        if cp.returncode < 0:
+            sys.exit(128 + (-cp.returncode))
+        if cp.returncode != 0:
+            sys.exit(cp.returncode)
+
+        tran_csv = out_dir / "tran.csv"
+        if not tran_csv.is_file():
+            raise SystemExit(f"ElectronSim exited 0 but did not produce {tran_csv}")
+        csv_to_spice3_raw(tran_csv, args.raw, title=deck_abs.stem)
+
+
+if __name__ == "__main__":
+    main()

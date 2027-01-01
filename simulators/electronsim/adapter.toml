@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "electronsim"
+adapter_version = "v0.4.0-electronsim"
+repo = "https://github.com/su3co/electronsim"
+upstream_repo = "https://github.com/su3co/electronsim"
+pinned_tag = "v0.1.3"
+pinned_commit = "87df90f889358084af9b02b61ed49f69e964e584"
+license_engine = "MIT"
+spdx_license = "MIT"
+model_backend = "openvaf_osdi"
+supports_threads = [1, 4, 8]
+supports_pdks = ["ihp-sg13g2"]
+build_mode = "source_native"
+notes = "Pure-OSS Rust SPICE simulator targeting IHP SG13G2 via OpenVAF OSDI 0.4 (--device cpu, strict 0.0 S shunt)."
+
+[profiles.default]
+flags = []
+
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: .options reltol=3e-5"
+
+[profiles.core_recommended]
+flags = ["--setting", "gear-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "SPICE .options method=gear reltol=1e-4"
+
+[profiles.large_recommended]
+flags = ["--setting", "gear-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "SPICE .options method=gear reltol=1e-4"
