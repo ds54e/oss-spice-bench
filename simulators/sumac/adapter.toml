@@ -16,6 +16,11 @@ notes = "SKY130 contestant (native Rust BSIM4 + multi-threaded solver, gcc-14 + 
 [profiles.default]
 flags = []
 
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: SPICE .options reltol=3e-5"
+
 [profiles.core_recommended]
 flags = ["--setting", "gear-1e-4"]
 profile_origin = "standard_engineering_default"

@@ -19,8 +19,19 @@ ALLOWED_SETTINGS = {
     "cx-1e-4": ["--preset", "cx", "--reltol", "1e-4"],
     "cx-1e-5": ["--preset", "cx", "--reltol", "1e-5"],
     "reltol-1e-4": ["--reltol", "1e-4"],
+    "reltol-3e-5": ["--reltol", "3e-5"],
     "reltol-1e-5": ["--reltol", "1e-5"],
 }
+
+
+def _expand_osdi_args(raw_list):
+    out = []
+    for item in raw_list:
+        for tok in str(item).split(","):
+            tok = tok.strip()
+            if tok:
+                out.append(tok)
+    return out or [DEFAULT_OSDI]
 
 
 def parse_zams_setting(setting):
@@ -37,7 +48,7 @@ def main():
     p.add_argument("--threads", type=int, default=8)
     p.add_argument("--setting", default="default")
     p.add_argument("--subcommand", choices=("sim", "dc", "ac", "op"), default="sim")
-    p.add_argument("--osdi", default=DEFAULT_OSDI)
+    p.add_argument("--osdi", action="append", default=[])
     args = p.parse_args()
 
     home = Path(os.environ.get("HOME", "/work/home"))
@@ -48,9 +59,10 @@ def main():
         "zams", args.subcommand,
         "--netlist", str(args.deck),
         "--threads", str(args.threads),
-        "--osdi", str(args.osdi),
         "--raw-out", str(args.raw),
     ]
+    for mod in _expand_osdi_args(args.osdi):
+        argv.extend(["--osdi", mod])
     if args.subcommand == "sim":
         argv.extend(["--wave-grid", "accepted"])
 

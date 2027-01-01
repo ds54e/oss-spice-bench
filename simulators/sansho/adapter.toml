@@ -15,6 +15,11 @@ build_mode = "source_native"
 [profiles.default]
 flags = []
 
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: SPICE .option reltol=3e-5"
+
 [profiles.core_recommended]
 flags = ["--setting", "reltol-1e-4"]
 profile_origin = "standard_engineering_default"

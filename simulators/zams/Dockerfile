@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# v0.3 Zams container recipe (v0.76.0 All-Native source build + uniform gcc-14 OSDI).
+# v0.4 Zams container recipe (v0.79.0 All-Native source build + uniform gcc-14 OSDI).
 # Reproducibly builds Zams from 40-char tag commit with -C target-cpu=native and builds
 # ECL-2.0 bsim4_ecl.osdi (--march native) using gcc-14 from SHA-256-pinned sources.
 FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
@@ -16,8 +16,8 @@ ARG RUST_VERSION=1.101.0
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile minimal
 
-ARG ZAMS_TAG=v0.76.0
-ARG ZAMS_COMMIT=091d430af9ecf669f333b6307b5bf2f0da2e0314
+ARG ZAMS_TAG=v0.79.0
+ARG ZAMS_COMMIT=37edf22cad65f1d09846cc49d39d0a524c5325b2
 WORKDIR /build
 RUN git init -q zams-src \
     && git -C zams-src -c fetch.fsckObjects=true fetch --depth=1 --no-tags https://github.com/ds54e/zams.git "${ZAMS_COMMIT}" \
@@ -38,6 +38,6 @@ RUN git init -q zams-src \
     && test -s /usr/local/lib/bsim4_ecl.osdi \
     && rm -rf /build/zams-src /build/osdi_build /build/osdi_src /usr/local/cargo/registry /usr/local/cargo/git
 COPY run /usr/local/bin/osb-adapter-run
-RUN chmod +x /usr/local/bin/osb-adapter-run && zams --version && gcc --version | head -n1
+RUN chmod +x /usr/local/bin/osb-adapter-run && env -u ZAMS_TAG -u ZAMS_COMMIT zams --version && gcc --version | head -n1
 ENV PDK_ROOT=/pdk PDK=sky130A
 ENTRYPOINT ["/usr/local/bin/osb-adapter-run"]

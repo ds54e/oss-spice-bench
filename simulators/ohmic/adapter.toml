@@ -16,6 +16,11 @@ notes = "Passes --dialect ngspice-hs -j <threads> for SKY130 HSPICE-A parity. Na
 [profiles.default]
 flags = []
 
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: .options reltol=3e-5"
+
 [profiles.core_recommended]
 flags = ["--setting", "gear-1e-4"]
 profile_origin = "standard_engineering_default"

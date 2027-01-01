@@ -4,31 +4,83 @@
 import argparse
 import os
 from pathlib import Path
+import re
 
 ALLOWED_SETTINGS = {
     "default": (),
     "reltol-3e-4": ("reltol=3e-4",),
     "reltol-1e-4": ("reltol=1e-4",),
+    "reltol-3e-5": ("reltol=3e-5",),
     "reltol-1e-5": ("reltol=1e-5",),
     "gear-1e-3": ("method=gear", "reltol=1e-3"),
     "gear-1e-4": ("method=gear", "reltol=1e-4"),
 }
 
+_REL_INC_RE = re.compile(
+    r'^(\s*\.(include|inc|lib)\s+)(?:"([^"]+)"|\'([^\']+)\'|([^\s"\']+))(.*)$',
+    re.IGNORECASE,
+)
 
-def inject_spice_options(text, setting):
+
+def _absolutize_relative_includes(text, base_dir):
+    """Resolve relative .include/.inc/.lib file paths while preserving 1-arg .lib <SECTION>."""
+    out = []
+    for line in text.splitlines():
+        m = _REL_INC_RE.match(line)
+        if m:
+            prefix, directive, q_dbl, q_sgl, bare, rest = m.groups()
+            target = q_dbl if q_dbl is not None else (q_sgl if q_sgl is not None else bare)
+            rest_code = re.split(r"[\$;]", rest, maxsplit=1)[0].strip()
+            if directive.lower() == "lib" and not rest_code:
+                out.append(line)
+                continue
+            if target and not target.startswith("/"):
+                resolved = str((base_dir / target).resolve())
+                quote = '"' if q_dbl is not None else ("'" if q_sgl is not None else '"')
+                out.append(f"{prefix}{quote}{resolved}{quote}{rest}")
+                continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def _expand_hdl_args(raw_list):
+    out = []
+    for item in raw_list:
+        for tok in str(item).split(","):
+            tok = tok.strip()
+            if tok:
+                out.append(tok)
+    return out
+
+
+def inject_spice_options(text, setting, hdl_paths=(), *, base_dir=None):
     key = (setting or "default").strip().lower()
     if key not in ALLOWED_SETTINGS:
         raise SystemExit(f"unsupported Ohmic setting {setting!r}; allowed: {sorted(ALLOWED_SETTINGS)}")
     opts = ALLOWED_SETTINGS[key]
-    if not opts:
+    hdl_list = list(hdl_paths)
+    if not opts and not hdl_list:
         return text
+    if base_dir is not None:
+        text = _absolutize_relative_includes(text, base_dir)
     lines = text.splitlines()
-    card = ".options " + " ".join(opts)
-    for idx in range(len(lines) - 1, -1, -1):
-        if lines[idx].strip().lower() == ".end":
-            lines.insert(idx, card)
-            return "\n".join(lines) + "\n"
-    return text + "\n" + card + "\n"
+    if hdl_list:
+        hdl_cards = [f'.hdl "{hp}"' for hp in hdl_list]
+        if lines:
+            lines[1:1] = hdl_cards
+        else:
+            lines = ["* ohmic deck", *hdl_cards]
+    if opts:
+        card = ".options " + " ".join(opts)
+        inserted = False
+        for idx in range(len(lines) - 1, -1, -1):
+            if lines[idx].strip().lower() == ".end":
+                lines.insert(idx, card)
+                inserted = True
+                break
+        if not inserted:
+            lines.append(card)
+    return "\n".join(lines) + "\n"
 
 
 def main():
@@ -37,15 +89,22 @@ def main():
     p.add_argument("--raw", type=Path, required=True)
     p.add_argument("--threads", type=int, default=8)
     p.add_argument("--setting", default="default")
+    p.add_argument("--hdl", action="append", default=[])
     args = p.parse_args()
 
-    adapted_text = inject_spice_options(args.deck.read_text(), args.setting)
-    deck_path = args.deck
-    if (args.setting or "default").strip().lower() != "default":
+    deck_abs = args.deck.resolve()
+    hdl_paths = _expand_hdl_args(args.hdl)
+    deck_path = deck_abs
+    if (args.setting or "default").strip().lower() != "default" or hdl_paths:
+        adapted_text = inject_spice_options(
+            deck_abs.read_text(), args.setting, hdl_paths=hdl_paths, base_dir=deck_abs.parent
+        )
         home = Path(os.environ.get("HOME", "/work/home"))
+        home.mkdir(parents=True, exist_ok=True)
         deck_path = home / "ohmic_deck.sp"
         deck_path.write_text(adapted_text)
 
+    os.chdir(str(deck_abs.parent))
     os.environ["RAYON_NUM_THREADS"] = str(args.threads)
     # --dialect ngspice-hs provides SKY130 HSPICE-A compatibility symmetric with ngspice 'set ngbehavior=hsa'
     os.execvp(

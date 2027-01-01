@@ -1,0 +1,431 @@
+{
+  "decks": [
+    {
+      "bucket": "RF_BICMOS_PLL",
+      "commit_sha": "7c050db1e492812128cbd6a1b0e4c2602305ad84",
+      "deck_id": "ihp-oa-gnss-lna-rc-pex",
+      "deck_sha256": "0c6dbd357315a8a7487b6c8e1d0fb61618c89e84bcbf1b019dbc17a2ff1e1790",
+      "origin_tag": "KNOWN",
+      "owner": "Arcadia-1",
+      "path": "sim/lna_rc.spice",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt",
+        "cornerMOShv.lib mos_tt",
+        "cornerHBT.lib hbt_typ",
+        "cornerRES.lib res_typ",
+        "cornerCAP.lib cap_typ",
+        "cornerDIO.lib dio_tt"
+      ],
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "rfin",
+        "rfout",
+        "vcc",
+        "en",
+        "vss"
+      ],
+      "probe_nodes": [
+        "rfout"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/Arcadia-1/oa-gnss-lna/7c050db1e492812128cbd6a1b0e4c2602305ad84/sim/lna_rc.spice",
+      "repo": "Arcadia-1/oa-gnss-lna",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 2507,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-oa-gnss-lna-rc-pex (L1 1.57542 GHz SiGe BiCMOS GNSS LNA, 2.5k nodes, upstream bias)\nVcc vcc 0 1.8\nVen en 0 1.8\nVrf rf_src 0 SIN(0 5m 1.57542g)\nRsrc rf_src rf_m 50\nLext rf_m rfin 12n\nXdut rfin rfout vcc en 0 oa_gnss_lna\nCout rfout out_load 10p\nRload out_load 0 50",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 2e-08,
+      "tmax_s": 2e-11,
+      "top_subckt": "oa_gnss_lna",
+      "v_gate_abs": 0.02
+    },
+    {
+      "bucket": "DATA_CONVERTER",
+      "commit_sha": "f5ba9ed586072d65bad7e2455ea38e4dac6cb6ce",
+      "deck_id": "ihp-433-qpsk-dac-rc-pex",
+      "deck_sha256": "3a1ae641a4001271adfc9e2bf3dc91ebff337ac7aac752d58f6144b7789f3c5a",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "mattvenn",
+      "path": "layout/pex/coarse_dac_rc.spice",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt",
+        "cornerRES.lib res_typ"
+      ],
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "vb",
+        "vbb",
+        "b0",
+        "b1",
+        "b2",
+        "b3",
+        "b4",
+        "b5",
+        "bn0",
+        "bn1",
+        "bn2",
+        "bn3",
+        "bn4",
+        "bn5",
+        "vg",
+        "vss"
+      ],
+      "probe_nodes": [
+        "vg"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/mattvenn/ihp-433-qpsk/f5ba9ed586072d65bad7e2455ea38e4dac6cb6ce/layout/pex/coarse_dac_rc.spice",
+      "repo": "mattvenn/ihp-433-qpsk",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 2551,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-433-qpsk-dac-rc-pex (6-bit coarse current-steering DAC, 2.55k nodes)\nVdd vdd 0 1.2\nIvb vdd vb 10u\nIvbb vdd vbb 10u\nVb0 b0 0 PULSE(0 1.2 10n 0.5n 0.5n 40n 100n)\nVbn0 bn0 0 PULSE(1.2 0 10n 0.5n 0.5n 40n 100n)\nVb1 b1 0 PULSE(0 1.2 20n 0.5n 0.5n 30n 100n)\nVbn1 bn1 0 PULSE(1.2 0 20n 0.5n 0.5n 30n 100n)\nVb2 b2 0 1.2\nVbn2 bn2 0 0\nVb3 b3 0 0\nVbn3 bn3 0 1.2\nVb4 b4 0 1.2\nVbn4 bn4 0 0\nVb5 b5 0 PULSE(0 1.2 35n 0.5n 0.5n 45n 100n)\nVbn5 bn5 0 PULSE(1.2 0 35n 0.5n 0.5n 45n 100n)\nXdut vb vbb b0 b1 b2 b3 b4 b5 bn0 bn1 bn2 bn3 bn4 bn5 vg 0 coarse_dac\nRload vdd vg 2k\nCload vg 0 100f",
+      "stimulus_origin": "minimal_standard_tb",
+      "stop_s": 1e-07,
+      "tmax_s": 5e-10,
+      "top_subckt": "coarse_dac",
+      "v_gate_abs": 0.05
+    },
+    {
+      "bucket": "MIXED_SIGNAL_TIMING",
+      "commit_sha": "f352d964a1ae21b68596d757be4e1dcc2aa2c233",
+      "deck_id": "ihp-ttihp-delay-rc-pex",
+      "deck_sha256": "36c9201c3bdb341b0c90fe0d9c1fd5ab839b1726c2e8183ce8db089e130b88ca",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "HX2003",
+      "path": "build/spice_parasitics/hx_delay_line_with_mux.pex.spice",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt"
+      ],
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "VSS",
+        "VDD",
+        "DELAY_OUT_LAST",
+        "DELAY_IN",
+        "MUX_SEL0",
+        "MUX_SEL1",
+        "MUX_OUT",
+        "MUX_SEL4",
+        "MUX_SEL2",
+        "MUX_SEL3",
+        "DELAY_VBIASN",
+        "DELAY_VBIASP"
+      ],
+      "probe_nodes": [
+        "mux_out",
+        "delay_out_last"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/HX2003/ttihp-delay/f352d964a1ae21b68596d757be4e1dcc2aa2c233/build/spice_parasitics/hx_delay_line_with_mux.pex.spice",
+      "repo": "HX2003/ttihp-delay",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 1963,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-ttihp-delay-rc-pex (32-tap programmable delay line + MUX, 1.96k nodes, 50 MHz input)\nVdd vdd 0 1.2\nVbiasn vbiasn 0 0.75\nVbiasp vbiasp 0 0.45\nVs0 sel0 0 0\nVs1 sel1 0 1.2\nVs2 sel2 0 0\nVs3 sel3 0 1.2\nVs4 sel4 0 0\nVin delay_in 0 PULSE(0 1.2 2n 0.2n 0.2n 9.8n 20n)\nXdut 0 vdd delay_out_last delay_in sel0 sel1 mux_out sel4 sel2 sel3 vbiasn vbiasp hx_delay_line_with_mux\nCmux mux_out 0 20f\nClast delay_out_last 0 20f",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 6e-08,
+      "tmax_s": 1e-10,
+      "top_subckt": "hx_delay_line_with_mux",
+      "v_gate_abs": 0.05
+    },
+    {
+      "bucket": "ANALOG_POWER",
+      "commit_sha": "233e0c7c99498b67cbbe892bbdd8dfcda9b1c98d",
+      "deck_id": "ihp-fpll-charge-pump-rc-pex",
+      "deck_sha256": "bc64ea89564ce480e7c9d61b6d24eb2ab59b065004ae8436e8c903f018ff642f",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "Manimohan05",
+      "path": "pex/CHARGE_PUMP_V2__CHARGE_PUMP/magic_RC/CHARGE_PUMP.pex.spice",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt"
+      ],
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "UP",
+        "VDD",
+        "VCP",
+        "VBGR",
+        "GND",
+        "DN"
+      ],
+      "probe_nodes": [
+        "vcp"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/Manimohan05/SG13G2_2.4GHz_LC_VCO_FPLL/233e0c7c99498b67cbbe892bbdd8dfcda9b1c98d/pex/CHARGE_PUMP_V2__CHARGE_PUMP/magic_RC/CHARGE_PUMP.pex.spice",
+      "repo": "Manimohan05/SG13G2_2.4GHz_LC_VCO_FPLL",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 1366,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-fpll-charge-pump-rc-pex (2.4 GHz FPLL charge pump, 1.37k nodes, upstream VSUP=1.2 VBGR=0.6)\nVdd vdd 0 1.2\nVbgr vbgr 0 0.6\nVup up 0 PULSE(1.2 0 10n 0.5n 0.5n 20n 80n)\nVdn dn 0 PULSE(0 1.2 45n 0.5n 0.5n 20n 80n)\nXdut up vdd vcp vbgr 0 dn CHARGE_PUMP_PEX\nCcp vcp 0 5p\nRcp vcp vmid 100k\nVmid vmid 0 0.6",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 2e-07,
+      "tmax_s": 5e-10,
+      "top_subckt": "CHARGE_PUMP_PEX",
+      "v_gate_abs": 0.05
+    },
+    {
+      "bucket": "MIXED_SIGNAL_TIMING",
+      "commit_sha": "23355429478d31b21ba15fd1cc1327d1850ba5ad",
+      "deck_id": "ihp-rfid-clk-ext-rc-pex",
+      "deck_sha256": "35bad7aaae5339251097c67736373630eb04ff5ba2c192554fd45f0d92520b19",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "CDTA-DMN",
+      "path": "dependencies/ClockExtractor/ClockExtractor-main/layout/magic/Clock_Extractor_2026__Clock_Extractor_2026/magic_RC/Clock_Extractor_2026.pex.spice",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt",
+        "cornerMOShv.lib mos_tt"
+      ],
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "VDD",
+        "VSS",
+        "vdd_1v2",
+        "vin_N",
+        "vin_P",
+        "v_bm",
+        "vclk"
+      ],
+      "probe_nodes": [
+        "vclk"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/CDTA-DMN/IHP__RFID4410/23355429478d31b21ba15fd1cc1327d1850ba5ad/dependencies/ClockExtractor/ClockExtractor-main/layout/magic/Clock_Extractor_2026__Clock_Extractor_2026/magic_RC/Clock_Extractor_2026.pex.spice",
+      "repo": "CDTA-DMN/IHP__RFID4410",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 534,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-rfid-clk-ext-rc-pex (13.56 MHz RFID HV-CMOS clock extractor, 534 nodes)\nVdd vdd 0 3.3\nVdd12 vdd_1v2 0 1.2\nIbm vdd v_bm 5u\nVinp vin_p 0 SIN(1.65 0.5 13.56meg)\nVinn vin_n 0 SIN(1.65 -0.5 13.56meg)\nXdut vdd 0 vdd_1v2 vin_n vin_p v_bm vclk Clock_Extractor_2026\nCclk vclk 0 50f",
+      "stimulus_origin": "minimal_standard_tb",
+      "stop_s": 5e-07,
+      "tmax_s": 1e-09,
+      "top_subckt": "Clock_Extractor_2026",
+      "v_gate_abs": 0.05
+    },
+    {
+      "bucket": "ANALOG_POWER",
+      "commit_sha": "3e3ebb70db71881027aa2bb1577c7822936fe6f2",
+      "deck_id": "ihp-central-bias-rc-pex",
+      "deck_sha256": "565d7d15b5740aed775a5a2291c5f67a418668579646e87c8f1141d4f2637df8",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "orpheus016",
+      "path": "netlist/central_bias/layout/central_bias.spice",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt"
+      ],
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "IB_IN",
+        "IB_IA",
+        "IB_BUF",
+        "IB_G1",
+        "IB_G2",
+        "AVDD",
+        "AVSS"
+      ],
+      "probe_nodes": [
+        "ib_ia",
+        "ib_buf"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/orpheus016/sg13cmos5l_spma_ip__instramp/3e3ebb70db71881027aa2bb1577c7822936fe6f2/netlist/central_bias/layout/central_bias.spice",
+      "repo": "orpheus016/sg13cmos5l_spma_ip__instramp",
+      "spdx_license": "MIT",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 474,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-central-bias-rc-pex (instrumentation amp central current-mirror bias, 474 nodes, upstream currents.sch)\nVavdd avdd 0 1.2\nIin avdd ib_in PWL(0 1u 100n 1u 200n 10u 400n 10u 450n 2u)\nXdut ib_in ib_ia ib_buf ib_g1 ib_g2 avdd 0 central_bias\nRia avdd ib_ia 20k\nRbuf avdd ib_buf 20k\nRg1 ib_g1 0 20k\nRg2 ib_g2 0 20k\nCia ib_ia 0 50f\nCbuf ib_buf 0 50f",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 5e-07,
+      "tmax_s": 2e-09,
+      "top_subckt": "central_bias",
+      "v_gate_abs": 0.05
+    },
+    {
+      "bucket": "RF_BICMOS_PLL",
+      "commit_sha": "6cfe295ac8202d5d6d94fb9a81c20bd26b2ffc8e",
+      "deck_id": "ihp-radar-vco-rc-pex",
+      "deck_sha256": "ed7d6b0358046ec919009b57c2ffa1c5a5652e042ad9c0bc369c37cd0021592f",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "nySe08",
+      "path": "phased_chip/blocks/vco_locore_post.sp",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt",
+        "cornerMOShv.lib mos_tt",
+        "cornerHBT.lib hbt_typ",
+        "cornerRES.lib res_typ",
+        "cornerCAP.lib cap_typ"
+      ],
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "BSEL",
+        "GND",
+        "PLLN",
+        "PLLP",
+        "RXLON",
+        "RXLOP",
+        "TXLON",
+        "TXLOP",
+        "VCC",
+        "VTUNE"
+      ],
+      "probe_nodes": [
+        "txlop",
+        "txlon"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/nySe08/radar-chip-24ghz/6cfe295ac8202d5d6d94fb9a81c20bd26b2ffc8e/phased_chip/blocks/vco_locore_post.sp",
+      "repo": "nySe08/radar-chip-24ghz",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 186,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-radar-vco-rc-pex (24 GHz FMCW radar SiGe HBT LO core, 43 HBTs, upstream VCC=2.5 VTUNE=1.25)\nVcc vcc 0 PWL(0 0 50p 2.5)\nVtune vtune 0 1.25\nVbsel bsel 0 0\nXdut bsel 0 plln pllp rxlon rxlop txlon txlop vcc vtune lo_core\nRplln plln 0 50\nRpllp pllp 0 50\nRrxlon rxlon 0 50\nRrxlop rxlop 0 50\nRtxlon txlon 0 50\nRtxlop txlop 0 50",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 2e-09,
+      "tmax_s": 2e-12,
+      "top_subckt": "lo_core",
+      "v_gate_abs": 0.05
+    },
+    {
+      "bucket": "DIGITAL_MEMORY_MUX",
+      "commit_sha": "29f31d5819b2ed5e1515feeeb344ac0013170b1b",
+      "deck_id": "ihp-analog-ring-c-pex",
+      "deck_sha256": "d3360b447ed2aa3b95af00e6e633e8babe54ae14d5d8818324c0b6ae9cd1a6dd",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "mgpauly1458",
+      "path": "analog/out/pex/tt_analog_ring.pex.spice",
+      "pdk_libs": [
+        "cornerMOSlv.lib mos_tt"
+      ],
+      "pex_type": "REAL_C_PEX",
+      "ports": [
+        "code[0]",
+        "code[1]",
+        "code[2]",
+        "code[3]",
+        "code[4]",
+        "code[5]",
+        "code[6]",
+        "code[7]",
+        "enable",
+        "clk_out",
+        "VPWR",
+        "VGND"
+      ],
+      "probe_nodes": [
+        "clk_out"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/mgpauly1458/ttihp26b-project/29f31d5819b2ed5e1515feeeb344ac0013170b1b/analog/out/pex/tt_analog_ring.pex.spice",
+      "repo": "mgpauly1458/ttihp26b-project",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 49,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* ihp-analog-ring-c-pex (8-bit digitally tuned current-starved ring oscillator, 333 MOS, upstream post-layout C-PEX)\nVdd vpwr 0 1.2\nVen enable 0 PWL(0 0 2n 0 2.5n 1.2)\nVc0 c0 0 1.2\nVc1 c1 0 0\nVc2 c2 0 1.2\nVc3 c3 0 0\nVc4 c4 0 1.2\nVc5 c5 0 0\nVc6 c6 0 1.2\nVc7 c7 0 0\nXdut c0 c1 c2 c3 c4 c5 c6 c7 enable clk_out vpwr 0 tt_analog_ring\nCclk clk_out 0 20f",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 1e-07,
+      "tmax_s": 1e-10,
+      "top_subckt": "tt_analog_ring",
+      "v_gate_abs": 0.05
+    }
+  ],
+  "pdk": {
+    "commit": "e73adb4045731ddec21634146d536380057f6a26",
+    "corner": "tt",
+    "license_verified": true,
+    "name": "ihp-sg13g2",
+    "openvaf_compiler": {
+      "compile_flags": [
+        "-D__NGSPICE__"
+      ],
+      "name": "OpenVAF-Reloaded",
+      "osdi_modules": [
+        "psp103.osdi",
+        "psp103_nqs.osdi",
+        "r3_cmc.osdi",
+        "vbic_1p3.osdi",
+        "mosvar.osdi"
+      ],
+      "sha256": "4567e391cbfb5b133a88106f412cb8c296074ed3d68e9a2e29469e064a91ac8f",
+      "spdx_license": "GPL-3.0-only",
+      "url": "https://github.com/OpenVAF/OpenVAF-Reloaded/releases/download/v24.0.3mob/openvaf-r-v24.0.3mob-linux-x86_64.tar.gz",
+      "version": "v24.0.3mob"
+    },
+    "spdx_license": "Apache-2.0",
+    "temperature_c": 27,
+    "upstream_repo": "https://github.com/IHP-GmbH/IHP-Open-PDK",
+    "vdd_v": 1.2,
+    "verilog_a_sources": [
+      "ihp-sg13g2/libs.tech/verilog-a/psp103/psp103.va",
+      "ihp-sg13g2/libs.tech/verilog-a/psp103/psp103_nqs.va",
+      "ihp-sg13g2/libs.tech/verilog-a/r3_cmc/r3_cmc.va",
+      "ihp-sg13g2/libs.tech/verilog-a/vbic_1p3/vbic_1p3.va",
+      "ihp-sg13g2/libs.tech/verilog-a/mosvar/mosvar.va"
+    ]
+  },
+  "pdk_id": "ihp-sg13g2",
+  "protocol_id": "osb-equal-v0.4",
+  "roster": [
+    "ngspice-47",
+    "ohmic",
+    "electronsim",
+    "zams"
+  ],
+  "run_cap_s": 300,
+  "schema_version": "osb/4",
+  "suite_id": "ihp-core-v0.4",
+  "track": "core",
+  "vm_plan_summary": {
+    "mandatory_self_conv_decks": [
+      "ihp-ttihp-delay-rc-pex"
+    ],
+    "n_vms": 4,
+    "total_estimated_cents": 2124,
+    "within_hard_budget_worst_case": true,
+    "within_planned_budget": true,
+    "worst_case_total_cents": 2124
+  },
+  "zero_netlist_edits": true,
+  "zero_simulator_runs": true
+}

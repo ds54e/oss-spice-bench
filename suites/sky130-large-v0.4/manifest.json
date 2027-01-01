@@ -1,0 +1,150 @@
+{
+  "decks": [
+    {
+      "bucket": "ANALOG_POWER",
+      "commit_sha": "b19245437cc2435e1bb9a007f7e02c090e7f9088",
+      "deck_id": "sky-vga-core-12t-rc-pex",
+      "deck_sha256": "09da673d12facbd68f9399d78179ba9f3cd850a3ee182924c954c116278fc6b7",
+      "origin_tag": "NEW_ZERO_ALL",
+      "owner": "sscs-ose",
+      "path": "ISSCC27/submitted_notebooks/subthreshold_vga_gmid/layout/reports/pex/vga_core_12t_pex_rc.spice",
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "vdd",
+        "gnd",
+        "vin_p",
+        "vin_n",
+        "iref",
+        "vctrl_p",
+        "vctrl_n",
+        "v_out"
+      ],
+      "probe_nodes": [
+        "v_out"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/sscs-ose/sscs-ose-code-a-chip.github.io/b19245437cc2435e1bb9a007f7e02c090e7f9088/ISSCC27/submitted_notebooks/subthreshold_vga_gmid/layout/reports/pex/vga_core_12t_pex_rc.spice",
+      "repo": "sscs-ose/sscs-ose-code-a-chip.github.io",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 38462,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* sky-vga-core-12t-rc-pex (ISSCC27 subthreshold gm/Id VGA, 38.5k nodes, upstream bias)\nVdd vdd 0 1.8\nIref vdd iref 250n\nVctrlp vctrl_p 0 1.15\nVctrln vctrl_n 0 0.95\nVinp vin_p 0 SIN(0.75 10m 50k)\nVinn vin_n 0 SIN(0.75 -10m 50k)\nXdut vdd 0 vin_p vin_n iref vctrl_p vctrl_n v_out vga_core_12t\nCload v_out 0 1p\nRload v_out vcm 10meg\nVcm vcm 0 0.9",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 5e-05,
+      "tmax_s": 2.5e-07,
+      "top_subckt": "vga_core_12t",
+      "v_gate_abs": 0.05
+    },
+    {
+      "bucket": "RF_BICMOS_PLL",
+      "commit_sha": "70033c5f4d947f7d983924072c4a371d699e7f9c",
+      "deck_id": "sky-ook-rx-rc-pex",
+      "deck_sha256": "06fe97099aedcae0a7c28928c4a4fd1e043bc01af4866f25b0c309452a5c541a",
+      "origin_tag": "KNOWN",
+      "owner": "mattvenn",
+      "path": "layout/pex/rx_t.spice",
+      "pex_type": "REAL_RC_PEX",
+      "ports": [
+        "inp",
+        "inn",
+        "ibias",
+        "vcm",
+        "lna_lo_n",
+        "outp",
+        "outn",
+        "o1p",
+        "o1n",
+        "o2p",
+        "o2n",
+        "o3p",
+        "o3n",
+        "o4p",
+        "o4n",
+        "o5p",
+        "o5n",
+        "ibias_det",
+        "det",
+        "VDD",
+        "VSS",
+        "VDDD"
+      ],
+      "probe_nodes": [
+        "det",
+        "outp"
+      ],
+      "raw_url": "https://raw.githubusercontent.com/mattvenn/ook-asic-radio/70033c5f4d947f7d983924072c4a371d699e7f9c/layout/pex/rx_t.spice",
+      "repo": "mattvenn/ook-asic-radio",
+      "spdx_license": "Apache-2.0",
+      "static_audit": {
+        "dead_cap_island_count": 0,
+        "disposition": "CORE",
+        "floating_active_gate_count": 0,
+        "node_count": 23429,
+        "zero_netlist_edits": true,
+        "zero_simulator_runs": true
+      },
+      "stimulus": "* sky-ook-rx-rc-pex (433.92 MHz OOK ASIC radio RX chain, 23.4k nodes, upstream tb_logdet bias)\nVdd VDD 0 1.8\nVddd VDDD 0 1.8\nVcm vcm 0 1.2\nVglo lna_lo_n 0 1.8\nIbias VDD ibias 60u\nIbias_det VDD ibias_det 2u\nVrfp rf_p 0 SIN(0 5m 433.92meg)\nVrfn rf_n 0 SIN(0 -5m 433.92meg)\nCin_p rf_p inp 2p\nCin_n rf_n inn 2p\nRb_p inp vcm 20k\nRb_n inn vcm 20k\nXdut inp inn ibias vcm lna_lo_n outp outn o1p o1n o2p o2n o3p o3n o4p o4n o5p o5n ibias_det det VDD 0 VDDD rx_t\nCdet det 0 1p\nRdet det 0 100k",
+      "stimulus_origin": "upstream_tb",
+      "stop_s": 2e-07,
+      "tmax_s": 5e-11,
+      "top_subckt": "rx_t",
+      "v_gate_abs": 0.05
+    }
+  ],
+  "pdk": {
+    "archive_root": "sky130A",
+    "archives": [
+      {
+        "name": "common.tar.zst",
+        "sha256": "c7c155596a1fd1fcf6d5414dfcffcbbcf4e35b2b33160af97f4340e763c97406",
+        "url": "https://github.com/fossi-foundation/ciel-releases/releases/download/sky130-fa87f8f4bbcc7255b6f0c0fb506960f531ae2392/common.tar.zst"
+      },
+      {
+        "name": "sky130_fd_pr.tar.zst",
+        "sha256": "41dc9098541ed3329eba4ec7f5dfd1422eb09e94b623ea1f6dc3895f9ccebf63",
+        "url": "https://github.com/fossi-foundation/ciel-releases/releases/download/sky130-fa87f8f4bbcc7255b6f0c0fb506960f531ae2392/sky130_fd_pr.tar.zst"
+      }
+    ],
+    "commit": "sky130-fa87f8f4bbcc7255b6f0c0fb506960f531ae2392",
+    "corner": "tt",
+    "license_verified": true,
+    "mc_mm_switch": 0,
+    "mc_pr_switch": 0,
+    "name": "sky130A",
+    "spdx_license": "Apache-2.0",
+    "temperature_c": 27,
+    "vdd_v": 1.8
+  },
+  "pdk_id": "sky130",
+  "protocol_id": "osb-equal-v0.4",
+  "roster": [
+    "ngspice-47",
+    "sumac",
+    "ohmic",
+    "neospice",
+    "xyce",
+    "sansho",
+    "zams"
+  ],
+  "run_cap_s": 1800,
+  "schema_version": "osb/4",
+  "suite_id": "sky130-large-v0.4",
+  "track": "large",
+  "vm_plan_summary": {
+    "mandatory_self_conv_decks": [
+      "sky-ook-rx-rc-pex"
+    ],
+    "n_vms": 7,
+    "total_estimated_cents": 2905,
+    "within_hard_budget_worst_case": true,
+    "within_planned_budget": true,
+    "worst_case_total_cents": 3320
+  },
+  "zero_netlist_edits": true,
+  "zero_simulator_runs": true
+}

@@ -4,12 +4,58 @@
 import argparse
 import os
 from pathlib import Path
+import re
 
 ALLOWED_SETTINGS = {
-    "default": [],
-    "reltol-1e-4": ["--reltol", "1e-4"],
-    "gear-1e-4": ["--method", "gear", "--reltol", "1e-4"],
+    "default": (),
+    "reltol-1e-4": ("reltol=1e-4",),
+    "reltol-3e-5": ("reltol=3e-5",),
+    "reltol-1e-5": ("reltol=1e-5",),
+    "gear-1e-4": ("method=gear", "reltol=1e-4"),
 }
+
+_REL_INC_RE = re.compile(
+    r'^(\s*\.(include|inc|lib)\s+)(?:"([^"]+)"|\'([^\']+)\'|([^\s"\']+))(.*)$',
+    re.IGNORECASE,
+)
+
+
+def _absolutize_relative_includes(text, base_dir):
+    out = []
+    for line in text.splitlines():
+        m = _REL_INC_RE.match(line)
+        if m:
+            prefix, directive, q_dbl, q_sgl, bare, rest = m.groups()
+            target = q_dbl if q_dbl is not None else (q_sgl if q_sgl is not None else bare)
+            rest_code = re.split(r"[\$;]", rest, maxsplit=1)[0].strip()
+            if directive.lower() == "lib" and not rest_code:
+                out.append(line)
+                continue
+            if target and not target.startswith("/"):
+                resolved = str((base_dir / target).resolve())
+                quote = '"' if q_dbl is not None else ("'" if q_sgl is not None else '"')
+                out.append(f"{prefix}{quote}{resolved}{quote}{rest}")
+                continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def inject_spice_options(text, setting, *, base_dir=None):
+    key = (setting or "default").strip().lower()
+    if key not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported neospice setting {setting!r}")
+    opts = ALLOWED_SETTINGS[key]
+    if not opts:
+        return text
+    if base_dir is not None:
+        text = _absolutize_relative_includes(text, base_dir)
+    lines = text.splitlines()
+    card = ".option " + " ".join(opts)
+    for idx in range(len(lines) - 1, -1, -1):
+        if lines[idx].strip().lower() == ".end":
+            lines.insert(idx, card)
+            return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n" + card + "\n"
 
 
 def main():
@@ -20,33 +66,19 @@ def main():
     p.add_argument("--setting", default="default")
     args = p.parse_args()
 
+    deck_abs = args.deck.resolve()
     key = (args.setting or "default").strip().lower()
     if key not in ALLOWED_SETTINGS:
         raise SystemExit(f"unsupported neospice setting {args.setting!r}")
 
-    deck_path = args.deck
-    if key != "default":
-        opts = []
-        if "gear" in key:
-            opts.append("method=gear")
-        if "1e-4" in key:
-            opts.append("reltol=1e-4")
+    deck_path = deck_abs
+    if ALLOWED_SETTINGS[key]:
         patched = args.raw.with_suffix(".deck.sp")
-        txt = deck_path.read_text(encoding="utf-8", errors="replace")
-        # Inject standard SPICE .option immediately before .end
-        lines = txt.splitlines()
-        out_lines = []
-        inserted = False
-        for ln in lines:
-            if not inserted and ln.strip().lower() == ".end":
-                out_lines.append(".option " + " ".join(opts))
-                inserted = True
-            out_lines.append(ln)
-        if not inserted:
-            out_lines.append(".option " + " ".join(opts))
-        patched.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        txt = deck_abs.read_text(encoding="utf-8", errors="replace")
+        patched.write_text(inject_spice_options(txt, key, base_dir=deck_abs.parent), encoding="utf-8")
         deck_path = patched
 
+    os.chdir(str(deck_abs.parent))
     os.environ["OMP_NUM_THREADS"] = str(args.threads)
     argv = ["neospice", str(deck_path), "-o", str(args.raw), "--set", "wnflag=1"]
     os.execvp("neospice", argv)

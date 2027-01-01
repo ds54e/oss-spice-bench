@@ -9,6 +9,7 @@ ALLOWED_SETTINGS = {
     "default": (),
     "reltol-3e-4": ("reltol=3e-4",),
     "reltol-1e-4": ("reltol=1e-4",),
+    "reltol-3e-5": ("reltol=3e-5",),
     "reltol-1e-5": ("reltol=1e-5",),
     "gear-1e-4": ("method=gear", "reltol=1e-4"),
 }

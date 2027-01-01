@@ -1,0 +1,107 @@
+{
+  "campaign_id": "v04-ihp-core",
+  "conditional_self_conv_reserve_cents": 0,
+  "instance_type": "m8a.2xlarge",
+  "jobs": [
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "ihp-oa-gnss-lna-rc-pex",
+        "ihp-433-qpsk-dac-rc-pex"
+      ],
+      "engines": [
+        "electronsim",
+        "ngspice-47",
+        "ohmic",
+        "zams"
+      ],
+      "estimated_cents": 531,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "ALL_PHASES_INTERLEAVED",
+      "run_cap_s": 300,
+      "track": "core",
+      "vm_id": "v04-ihp-core-core-01",
+      "watchdog_hours": 7,
+      "worst_case_compute_h": 5.333
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "ihp-ttihp-delay-rc-pex",
+        "ihp-fpll-charge-pump-rc-pex"
+      ],
+      "engines": [
+        "electronsim",
+        "ngspice-47",
+        "ohmic",
+        "zams"
+      ],
+      "estimated_cents": 531,
+      "mandatory_self_conv_decks": [
+        "ihp-ttihp-delay-rc-pex"
+      ],
+      "phase_role": "ALL_PHASES_INTERLEAVED",
+      "run_cap_s": 300,
+      "track": "core",
+      "vm_id": "v04-ihp-core-core-02",
+      "watchdog_hours": 7,
+      "worst_case_compute_h": 5.333
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "ihp-rfid-clk-ext-rc-pex",
+        "ihp-central-bias-rc-pex"
+      ],
+      "engines": [
+        "electronsim",
+        "ngspice-47",
+        "ohmic",
+        "zams"
+      ],
+      "estimated_cents": 531,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "ALL_PHASES_INTERLEAVED",
+      "run_cap_s": 300,
+      "track": "core",
+      "vm_id": "v04-ihp-core-core-03",
+      "watchdog_hours": 7,
+      "worst_case_compute_h": 5.333
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "ihp-radar-vco-rc-pex",
+        "ihp-analog-ring-c-pex"
+      ],
+      "engines": [
+        "electronsim",
+        "ngspice-47",
+        "ohmic",
+        "zams"
+      ],
+      "estimated_cents": 531,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "ALL_PHASES_INTERLEAVED",
+      "run_cap_s": 300,
+      "track": "core",
+      "vm_id": "v04-ihp-core-core-04",
+      "watchdog_hours": 7,
+      "worst_case_compute_h": 5.333
+    }
+  ],
+  "mandatory_self_conv_decks": [
+    "ihp-ttihp-delay-rc-pex"
+  ],
+  "n_decks": 8,
+  "n_engines": 4,
+  "n_vms": 4,
+  "schema_version": "osb/4",
+  "suite_id": "ihp-core-v0.4",
+  "total_estimated_cents": 2124,
+  "track": "core",
+  "within_hard_budget": true,
+  "within_hard_budget_worst_case": true,
+  "within_planned_budget": true,
+  "worst_case_total_cents": 2124
+}

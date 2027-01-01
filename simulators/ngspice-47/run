@@ -9,6 +9,7 @@ ALLOWED_SETTINGS = {
     "default": ("klu", None, "1e-3"),
     "klu-1e-3": ("klu", None, "1e-3"),
     "klu-1e-4": ("klu", None, "1e-4"),
+    "reltol-3e-5": ("klu", None, "3e-5"),
     "klu-1e-5": ("klu", None, "1e-5"),
     "klu-gear-1e-4": ("klu", "gear", "1e-4"),
     "sparse-1e-3": ("sparse", None, "1e-3"),
@@ -29,6 +30,16 @@ def parse_setting(setting, default_solver="klu"):
     return solver, method, reltol
 
 
+def _expand_osdi_args(raw_list):
+    out = []
+    for item in raw_list:
+        for tok in str(item).split(","):
+            tok = tok.strip()
+            if tok:
+                out.append(tok)
+    return out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--deck", type=Path, required=True)
@@ -41,6 +52,7 @@ def main():
 
     solver, method, reltol = parse_setting(args.setting, default_solver=args.solver)
     home = Path(os.environ.get("HOME", "/work/home"))
+    home.mkdir(parents=True, exist_ok=True)
     lines = ["set ngbehavior=hsa", "set ng_nomodcheck", f"set num_threads={args.threads}"]
     if solver == "klu":
         lines.append("option klu")
@@ -50,7 +62,7 @@ def main():
         lines.append("option method=trap")
     if reltol:
         lines.append(f"option reltol={reltol}")
-    for osdi_path in args.osdi:
+    for osdi_path in _expand_osdi_args(args.osdi):
         lines.append(f"osdi {osdi_path}")
     (home / ".spiceinit").write_text("\n".join(lines) + "\n")
 

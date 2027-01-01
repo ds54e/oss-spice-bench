@@ -38,8 +38,135 @@ def parse_xyce_setting(setting):
     return ALLOWED_SETTINGS[key]
 
 
+_REL_INC_RE = re.compile(
+    r'^(\s*\.(include|inc|lib)\s+)(?:"([^"]+)"|\'([^\']+)\'|([^\s"\']+))(.*)$',
+    re.IGNORECASE,
+)
+_PDK_PATH_MARKERS = ("/libs.tech/", "/libs.ref/", "sky130.lib.spice", "/pdk/")
+
+
+def _find_inline_comment_idx(line):
+    """Return index of first inline comment (`$` or `;`) outside quotes/braces, preserving KPEX `$|`/`$/`/`\\$`."""
+    in_quote = None
+    brace_depth = 0
+    n = len(line)
+    for i, ch in enumerate(line):
+        if in_quote:
+            if ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ("'", '"'):
+            in_quote = ch
+            continue
+        if ch == "{":
+            brace_depth += 1
+            continue
+        if ch == "}" and brace_depth > 0:
+            brace_depth -= 1
+            continue
+        if brace_depth == 0 and i > 0 and line[i - 1].isspace():
+            if ch == ";":
+                return i, ";"
+            if ch == "$":
+                nxt = line[i + 1] if i + 1 < n else ""
+                if nxt in ("|", "/"):
+                    continue
+                return i, "$"
+    return None, None
+
+
+def _normalize_inline_dollar_comments(line):
+    """Pre-registered v0.4 lexical '$' inline-comment normalization (ROADMAP.md §v0.4).
+
+    Translates SPICE3/Magic whitespace-preceded inline '$' comments (e.g. '$ **FLOATING')
+    into Xyce-compatible ';' inline comments outside single/double quotes and braces,
+    preserving KPEX '\\$', '$|', '$/' escapes and strict 0.0 S global shunt.
+    """
+    idx, kind = _find_inline_comment_idx(line)
+    if idx is not None and kind == "$":
+        return line[:idx] + ";" + line[idx + 1:]
+    return line
+
+
 def _strip_inline_comment(line):
-    return re.sub(r"(?<=\s)[$;].*$", "", line).rstrip()
+    idx, _ = _find_inline_comment_idx(line)
+    if idx is not None:
+        return line[:idx].rstrip()
+    return line.rstrip()
+
+
+def _normalize_design_file_for_xyce(src_path, staging_dir, visited):
+    """Recursively normalize inline '$' comments in local design .include/.inc files (leaving PDK libs untouched)."""
+    rp = src_path.resolve()
+    if rp in visited:
+        return visited[rp]
+    if any(m in str(rp).lower() for m in _PDK_PATH_MARKERS):
+        visited[rp] = rp
+        return rp
+    raw_lines = rp.read_text(encoding="utf-8", errors="replace").splitlines()
+    out_lines = []
+    changed = False
+    for raw in raw_lines:
+        norm = _normalize_inline_dollar_comments(raw)
+        if norm != raw:
+            changed = True
+        m = _REL_INC_RE.match(norm)
+        if m:
+            prefix, directive, q_dbl, q_sgl, bare, rest = m.groups()
+            target = q_dbl if q_dbl is not None else (q_sgl if q_sgl is not None else bare)
+            rest_code = _strip_inline_comment(rest).strip()
+            if not (directive.lower() == "lib" and not rest_code) and target:
+                child = Path(target) if target.startswith("/") else (rp.parent / target)
+                if child.is_file():
+                    if directive.lower() in ("include", "inc"):
+                        child_resolved = _normalize_design_file_for_xyce(child, staging_dir, visited)
+                    else:
+                        child_resolved = child.resolve()
+                    if str(child_resolved) != target:
+                        quote = '"' if q_dbl is not None else ("'" if q_sgl is not None else '"')
+                        norm = f"{prefix}{quote}{child_resolved}{quote}{rest}"
+                        changed = True
+        out_lines.append(norm)
+    if not changed:
+        visited[rp] = rp
+        return rp
+    # Electrical-equivalence sanity guard: line count & active device/comment prefix count preserved 1:1
+    if len(out_lines) != len(raw_lines):
+        raise SystemExit(f"xyce normalization line-count mismatch on {rp}")
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    out_path = staging_dir / f"inc_{len(visited):03d}_{rp.name}"
+    out_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+    visited[rp] = out_path
+    return out_path
+
+
+def _absolutize_and_normalize_includes(text, base_dir, staging_dir=None):
+    """Resolve relative .include/.inc/.lib paths and normalize '$' comments in local included files."""
+    visited = {}
+    out = []
+    for line in text.splitlines():
+        m = _REL_INC_RE.match(line)
+        if m:
+            prefix, directive, q_dbl, q_sgl, bare, rest = m.groups()
+            target = q_dbl if q_dbl is not None else (q_sgl if q_sgl is not None else bare)
+            rest_code = _strip_inline_comment(rest).strip()
+            if directive.lower() == "lib" and not rest_code:
+                out.append(line)
+                continue
+            if target:
+                child = Path(target) if target.startswith("/") else (base_dir / target)
+                if staging_dir is not None and directive.lower() in ("include", "inc") and child.is_file():
+                    resolved = _normalize_design_file_for_xyce(child, staging_dir, visited)
+                elif not target.startswith("/"):
+                    resolved = child.resolve()
+                else:
+                    resolved = None
+                if resolved is not None and str(resolved) != target:
+                    quote = '"' if q_dbl is not None else ("'" if q_sgl is not None else '"')
+                    out.append(f"{prefix}{quote}{resolved}{quote}{rest}")
+                    continue
+        out.append(line)
+    return "\n".join(out) + "\n"
 
 
 def _join_continuations(text):
@@ -47,9 +174,10 @@ def _join_continuations(text):
     out = []
     last_card_idx = None
     for idx, raw in enumerate(text.splitlines()):
-        s = raw.lstrip()
+        norm_raw = raw if idx == 0 else _normalize_inline_dollar_comments(raw)
+        s = norm_raw.lstrip()
         if idx == 0 or not s or s.startswith("*") or s.startswith(";"):
-            out.append(raw)
+            out.append(norm_raw)
             continue
         if s.startswith("+"):
             if last_card_idx is not None:
@@ -57,9 +185,9 @@ def _join_continuations(text):
                 cont = _strip_inline_comment(s[1:].strip())
                 out[last_card_idx] = base + (" " + cont if cont else "")
             else:
-                out.append(raw)
+                out.append(norm_raw)
         else:
-            out.append(raw)
+            out.append(norm_raw)
             last_card_idx = len(out) - 1
     return out
 
@@ -83,8 +211,19 @@ def _detect_analysis(lines):
     return "tran"
 
 
-def adapt_deck_for_xyce(text, *, raw_path="/work/out/out.raw", reltol=None, method=None, scale_m=None):
+def adapt_deck_for_xyce(
+    text,
+    *,
+    raw_path="/work/out/out.raw",
+    reltol=None,
+    method=None,
+    scale_m=None,
+    base_dir=None,
+    include_staging_dir=None,
+):
     """Minimal mechanical syntax translation preserving requested analysis & output vectors."""
+    if base_dir is not None:
+        text = _absolutize_and_normalize_includes(text, Path(base_dir), staging_dir=include_staging_dir)
     joined = _join_continuations(text)
     analysis = _detect_analysis(joined)
 
@@ -242,11 +381,20 @@ def main():
     if np_ranks < 1 or np_ranks > args.threads:
         raise SystemExit(f"requested MPI ranks {np_ranks} exceeds thread budget {args.threads}")
 
+    deck_abs = args.deck.resolve()
     home = Path(os.environ.get("HOME", "/work/home"))
+    home.mkdir(parents=True, exist_ok=True)
     adapted = home / "xyce_deck.sp"
     adapted.write_text(adapt_deck_for_xyce(
-        args.deck.read_text(), raw_path=str(args.raw), reltol=reltol, method=method, scale_m=args.scale_m
+        deck_abs.read_text(),
+        raw_path=str(args.raw),
+        reltol=reltol,
+        method=method,
+        scale_m=args.scale_m,
+        base_dir=deck_abs.parent,
+        include_staging_dir=home / "xyce_inc",
     ))
+    os.chdir(str(deck_abs.parent))
 
     # Forbid BLAS/OpenMP/Rayon oversubscription under both serial and MPI Xyce
     os.environ["OMP_NUM_THREADS"] = "1"

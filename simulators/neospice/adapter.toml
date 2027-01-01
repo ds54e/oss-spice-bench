@@ -16,6 +16,11 @@ notes = "Pure-OSS C++20 SPICE engine (gcc-14 -march=native, upstream -ffp-contra
 [profiles.default]
 flags = []
 
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: SPICE .option reltol=3e-5"
+
 [profiles.core_recommended]
 flags = ["--setting", "reltol-1e-4"]
 profile_origin = "standard_engineering_default"

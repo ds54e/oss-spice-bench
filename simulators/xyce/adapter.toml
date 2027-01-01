@@ -16,6 +16,11 @@ notes = "Pure-OSS MPI (OpenMPI + Trilinos 14.4.0 Zoltan PHG + OpenBLAS + SuiteSp
 [profiles.default]
 flags = []
 
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: .options timeint reltol=3e-5"
+
 [profiles.core_recommended]
 flags = ["--setting", "reltol-1e-4-np1"]
 profile_origin = "standard_engineering_default"

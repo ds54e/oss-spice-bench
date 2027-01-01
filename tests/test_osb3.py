@@ -458,9 +458,26 @@ class TestOSB3Core(unittest.TestCase):
         self.assertTrue(all(r["phase"] != "standalone" for r in blk2["raw_runs"]))
 
     def test_collect_to_replay_roundtrip_and_negative_gates(self):
-        repo_root = Path(__file__).resolve().parent.parent
+        import subprocess
+        real_repo = Path(__file__).resolve().parent.parent
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
+            # Isolated non-shallow git repo seeded with frozen v0.3 adapters so verify_git_temporal_lock
+            # exercises full commit/ancestry/blob checks even after main advances to osb/4.
+            repo_root = tdir / "synth_repo"
+            repo_root.mkdir()
+            subprocess.run(["git", "-C", str(repo_root), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(repo_root), "config", "user.email", "test@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(repo_root), "config", "user.name", "osb-test"], check=True)
+            for eng in ("ngspice-47", "ohmic", "neospice"):
+                rel = f"simulators/{eng}/adapter.toml"
+                dst = repo_root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                blob = subprocess.check_output(["git", "-C", str(real_repo), "show", f"v0.3-ledger-lock:{rel}"])
+                dst.write_bytes(blob)
+            subprocess.run(["git", "-C", str(repo_root), "add", "simulators"], check=True)
+            subprocess.run(["git", "-C", str(repo_root), "commit", "-q", "-m", "seed v0.3 adapters"], check=True)
+            subprocess.run(["git", "-C", str(repo_root), "tag", "v0.3-ledger-lock"], check=True)
             c1 = _cand("d-rc", "ANALOG_POWER", "o1", "l1", sha_digit="1", include_phase1=False)
             ledger_p = tdir / "candidate_ledger.jsonl"
             ledger_p.write_text(json.dumps(c1) + "\n")
@@ -672,25 +689,65 @@ class TestOSB3Core(unittest.TestCase):
             self.assertEqual(json.loads(out_p.read_text())["admitted_ids"], ["d-rf"])
 
     def test_repo_all_7_simulator_adapters_licenses_and_git_temporal_lock(self):
+        import subprocess
         import tomllib
         repo_root = Path(__file__).resolve().parent.parent
         sim_root = repo_root / "simulators"
-        expected = ["neospice", "ngspice-47", "ohmic", "sansho", "sumac", "xyce", "zams"]
-        for eng in expected:
+        expected_v03 = ["neospice", "ngspice-47", "ohmic", "sansho", "sumac", "xyce", "zams"]
+        expected_v04 = expected_v03 + ["electronsim"]
+        for eng in expected_v04:
             edir = sim_root / eng
             cfg = tomllib.loads((edir / "adapter.toml").read_text(encoding="utf-8"))
             self.assertEqual(cfg["engine_id"], eng)
+            self.assertIn("reference", cfg.get("profiles", {}), f"{eng} missing [profiles.reference] for osb/4")
             prov = compute_engine_build_id(edir, cfg)
             self.assertEqual(len(prov["engine_build_id"]), 64)
             self.assertIsNotNone(prov["model_licenses_sha256"])
 
-            # Real Git Temporal Lock check against v0.3-ledger-lock tag!
-        ts_map, lock_ts = verify_git_temporal_lock(
-            repo_root, expected, lock_ref="v0.3-ledger-lock",
-            ledger_rel="suites/sky130-core-v0.3/candidate_ledger.jsonl",
-            oracle_registry_rel="suites/sky130-core-v0.3/oracle_versions.toml",
+        # Historical v0.3 Temporal Lock check: verify FULL commit ancestry, timestamps <= lock_ts,
+        # frozen adapter blob equality, and frozen ledger/oracle-registry identity at manifest-freeze-v0.3
+        # against v0.3-ledger-lock in immutable Git history (while HEAD evolves for osb/4).
+        lock_commit = subprocess.check_output(
+            ["git", "-C", str(repo_root), "rev-parse", "v0.3-ledger-lock^{commit}"], text=True
+        ).strip()
+        freeze_commit = subprocess.check_output(
+            ["git", "-C", str(repo_root), "rev-parse", "manifest-freeze-v0.3^{commit}"], text=True
+        ).strip()
+        lock_ts = int(
+            subprocess.check_output(["git", "-C", str(repo_root), "show", "-s", "--format=%ct", lock_commit], text=True).strip()
         )
+        ts_map: dict[str, int] = {}
+        for eng in expected_v03:
+            rel = f"simulators/{eng}/adapter.toml"
+            freeze_blob = subprocess.check_output(
+                ["git", "-C", str(repo_root), "rev-parse", f"{freeze_commit}:{rel}"], text=True
+            ).strip()
+            lock_blob = subprocess.check_output(
+                ["git", "-C", str(repo_root), "rev-parse", f"{lock_commit}:{rel}"], text=True
+            ).strip()
+            self.assertEqual(freeze_blob, lock_blob, f"v0.3 historical lock mismatch on {rel}")
+            last_commit = subprocess.check_output(
+                ["git", "-C", str(repo_root), "log", "-1", "--format=%H", lock_commit, "--", rel], text=True
+            ).strip()
+            self.assertTrue(last_commit)
+            subprocess.run(
+                ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", last_commit, lock_commit], check=True
+            )
+            ts_map[eng] = int(
+                subprocess.check_output(["git", "-C", str(repo_root), "show", "-s", "--format=%ct", last_commit], text=True).strip()
+            )
         validate_temporal_lock(ts_map, lock_ts)
+        for frozen_rel in (
+            "suites/sky130-core-v0.3/candidate_ledger.jsonl",
+            "suites/sky130-core-v0.3/oracle_versions.toml",
+        ):
+            cur_blob = subprocess.check_output(
+                ["git", "-C", str(repo_root), "hash-object", str(repo_root / frozen_rel)], text=True
+            ).strip()
+            lock_blob = subprocess.check_output(
+                ["git", "-C", str(repo_root), "rev-parse", f"{lock_commit}:{frozen_rel}"], text=True
+            ).strip()
+            self.assertEqual(cur_blob, lock_blob, f"frozen v0.3 file drifted: {frozen_rel}")
 
         # Real frozen oracle_versions.toml (uses model_backend) MUST load cleanly!
         from osb.schema import assert_clean_public_text, load_oracle_registry_with_raw

@@ -12,7 +12,7 @@
 #   explicitly via model_backends + binary SHA rather than conflated with model independence.
 
 schema_version = "osb/4"
-lineage_version = "2027-01-01-r2"
+lineage_version = "2027-01-01-r3"
 
 [engines.ngspice-47]
 solver_lineage = "ucb-spice3-c"
@@ -74,7 +74,7 @@ sky130 = "sansho-bsim4"
 solver_lineage = "zams"
 spdx_license = "Apache-2.0"
 upstream_repo = "https://github.com/ds54e/zams"
-pinned_tag = "v0.76.0"
+pinned_tag = "v0.79.0"
 rationale = "Independent Rust SPICE engine; SKY130 uses bsim4-4.8.3-osdi-ecl (UCB BSIM4 4.8.3 C ancestry, disclosed)."
 [engines.zams.model_backends]
 sky130 = "ucb-bsim4-4.8.3-c"

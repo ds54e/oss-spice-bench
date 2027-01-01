@@ -1,0 +1,186 @@
+{
+  "campaign_id": "v04-sky130-large",
+  "conditional_self_conv_reserve_cents": 415,
+  "instance_type": "m8a.2xlarge",
+  "jobs": [
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "sky-vga-core-12t-rc-pex"
+      ],
+      "engines": [
+        "neospice",
+        "ngspice-47",
+        "ohmic",
+        "sansho",
+        "sumac",
+        "xyce",
+        "zams"
+      ],
+      "estimated_cents": 415,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "PHASE_A_REFERENCE",
+      "run_cap_s": 1800,
+      "track": "large",
+      "vm_id": "v04-sky130-large-lg01-ref",
+      "watchdog_hours": 5,
+      "worst_case_compute_h": 3.5
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "sky-vga-core-12t-rc-pex"
+      ],
+      "engines": [
+        "neospice",
+        "ngspice-47",
+        "ohmic",
+        "sansho",
+        "sumac",
+        "xyce",
+        "zams"
+      ],
+      "estimated_cents": 415,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "PHASE_B_DEFAULT",
+      "run_cap_s": 1800,
+      "track": "large",
+      "vm_id": "v04-sky130-large-lg01-default",
+      "watchdog_hours": 5,
+      "worst_case_compute_h": 3.5
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "sky-vga-core-12t-rc-pex"
+      ],
+      "engines": [
+        "neospice",
+        "ngspice-47",
+        "ohmic",
+        "sansho",
+        "sumac",
+        "xyce",
+        "zams"
+      ],
+      "estimated_cents": 415,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "PHASE_C_TIMED_EXCLUSIVE",
+      "run_cap_s": 1800,
+      "track": "large",
+      "vm_id": "v04-sky130-large-lg01-timed",
+      "watchdog_hours": 5,
+      "worst_case_compute_h": 3.5
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "sky-ook-rx-rc-pex"
+      ],
+      "engines": [
+        "neospice",
+        "ngspice-47",
+        "ohmic",
+        "sansho",
+        "sumac",
+        "xyce",
+        "zams"
+      ],
+      "estimated_cents": 415,
+      "mandatory_self_conv_decks": [
+        "sky-ook-rx-rc-pex"
+      ],
+      "phase_role": "PHASE_A_REFERENCE",
+      "run_cap_s": 1800,
+      "track": "large",
+      "vm_id": "v04-sky130-large-lg02-ref",
+      "watchdog_hours": 5,
+      "worst_case_compute_h": 3.5
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "sky-ook-rx-rc-pex"
+      ],
+      "engines": [
+        "neospice",
+        "ngspice-47",
+        "ohmic",
+        "sansho",
+        "sumac",
+        "xyce",
+        "zams"
+      ],
+      "estimated_cents": 415,
+      "mandatory_self_conv_decks": [
+        "sky-ook-rx-rc-pex"
+      ],
+      "phase_role": "PHASE_A2_SELFCONV",
+      "run_cap_s": 1800,
+      "track": "large",
+      "vm_id": "v04-sky130-large-lg02-selfconv",
+      "watchdog_hours": 5,
+      "worst_case_compute_h": 3.5
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "sky-ook-rx-rc-pex"
+      ],
+      "engines": [
+        "neospice",
+        "ngspice-47",
+        "ohmic",
+        "sansho",
+        "sumac",
+        "xyce",
+        "zams"
+      ],
+      "estimated_cents": 415,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "PHASE_B_DEFAULT",
+      "run_cap_s": 1800,
+      "track": "large",
+      "vm_id": "v04-sky130-large-lg02-default",
+      "watchdog_hours": 5,
+      "worst_case_compute_h": 3.5
+    },
+    {
+      "cache_mode": "s3-rw",
+      "decks": [
+        "sky-ook-rx-rc-pex"
+      ],
+      "engines": [
+        "neospice",
+        "ngspice-47",
+        "ohmic",
+        "sansho",
+        "sumac",
+        "xyce",
+        "zams"
+      ],
+      "estimated_cents": 415,
+      "mandatory_self_conv_decks": [],
+      "phase_role": "PHASE_C_TIMED_EXCLUSIVE",
+      "run_cap_s": 1800,
+      "track": "large",
+      "vm_id": "v04-sky130-large-lg02-timed",
+      "watchdog_hours": 5,
+      "worst_case_compute_h": 3.5
+    }
+  ],
+  "mandatory_self_conv_decks": [
+    "sky-ook-rx-rc-pex"
+  ],
+  "n_decks": 2,
+  "n_engines": 7,
+  "n_vms": 7,
+  "schema_version": "osb/4",
+  "suite_id": "sky130-large-v0.4",
+  "total_estimated_cents": 2905,
+  "track": "large",
+  "within_hard_budget": true,
+  "within_hard_budget_worst_case": true,
+  "within_planned_budget": true,
+  "worst_case_total_cents": 3320
+}

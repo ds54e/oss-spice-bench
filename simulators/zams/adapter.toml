@@ -1,20 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 engine_id = "zams"
-adapter_version = "v0.3.0-zams"
+adapter_version = "v0.4.0-zams"
 repo = "https://github.com/ds54e/zams"
 upstream_repo = "https://github.com/ds54e/zams"
-pinned_tag = "v0.76.0"
-pinned_commit = "091d430af9ecf669f333b6307b5bf2f0da2e0314"
+pinned_tag = "v0.79.0"
+pinned_commit = "37edf22cad65f1d09846cc49d39d0a524c5325b2"
 license_engine = "Apache-2.0"
 spdx_license = "Apache-2.0"
 model_backend = "osdi"
 supports_threads = [1, 4, 8]
 supports_pdks = ["sky130A", "ihp-sg13g2"]
 build_mode = "source_native"
-notes = "Requires empty HOME. All-Native source build (gcc-14 OSDI --march native + Rust 1.101.0 -C target-cpu=native)."
+notes = "Requires empty HOME. All-Native source build (gcc-14 OSDI --march native + Rust 1.101.0 -C target-cpu=native). Repeatable --osdi supports both SKY130A and IHP SG13G2."
 
 [profiles.default]
 flags = []
+
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: zams sim --reltol 3e-5"
 
 [profiles.core_recommended]
 flags = ["--setting", "vx"]
