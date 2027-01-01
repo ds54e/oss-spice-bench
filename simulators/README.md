@@ -17,7 +17,9 @@ Every benchmarked engine lives under `simulators/<engine_id>/` with exactly four
 4. **`MODEL_LICENSES.toml`**:
    - Audits every bundled or compiled compact-model source (Layer 2) with explicit `may_run = true`, `may_redistribute = true`, and `may_publish = true` (zero `CC-BY-NC*`, academic-only, NDA, or `NOASSERTION` inputs).
 
-## Qualification & Lifecycle (Pull-Based Entry Gate)
+## Qualification & Lifecycle (Uniform Qualification Gate)
+Adapter PRs are welcome but **not required** for consideration; evidence-backed Issue nominations and minor suite revision triage are evaluated against the exact same Conditions 1–4.
+
 - **Supported**: Passes Conditions 1–3 in [`ROADMAP.md`](../ROADMAP.md) — Two-Layer Licensing, Uniform Source Build, static schema/license CI (`python3 -m unittest tests/test_osb3.py`), High-Z Charge-Hold Canary (effective global shunt `<= 1e-12 S/node`, `droop <= 3 mV`), and unmodified target PDK Step-0 parity.
 - **Active Primary Roster**: Up to `6` contestants + `1` anchor (`7` seats) per PDK campaign (speed-agnostic seating); qualifies upon passing Condition 4 (`>= 2` distinct `VERIFIED_CORE` decks on that PDK).
 - **Supported-Queued**: Qualified engines beyond the 6-contestant cap (eligible for up to `2` optional unranked add-on Pair VMs within the owning campaign's hard budget cap).
