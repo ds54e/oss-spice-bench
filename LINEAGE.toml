@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+# osb/4 Equal-Simulator Architecture — Versioned Solver & Model Lineage Registry.
+#
+# Governance:
+# - Every simulator is an equal peer; 1 independent solver_lineage = 1 consensus vote.
+# - Engines sharing core solver ancestry (MNA / Newton / time integration) share one
+#   solver_lineage and cannot form independent multi-lineage consensus with each other.
+# - model_backends lists ONLY verified Layer-2-compliant PDKs for each engine.
+#   Absence of a PDK key fails closed as UNSUPPORTED_PDK (never silent None).
+# - Shared compact-model ancestry (e.g. UCB BSIM4 4.8.3 C files in ngspice-47, neospice,
+#   and zams bsim4_ecl.osdi; or shared OpenVAF psp103.osdi binary SHA on IHP) is disclosed
+#   explicitly via model_backends + binary SHA rather than conflated with model independence.
+
+schema_version = "osb/4"
+lineage_version = "2027-01-01-r2"
+
+[engines.ngspice-47]
+solver_lineage = "ucb-spice3-c"
+spdx_license = "BSD-3-Clause"
+upstream_repo = "https://sourceforge.net/projects/ngspice/"
+pinned_tag = "47"
+rationale = "Canonical UCB SPICE3 / CIDER / XSPICE C codebase."
+[engines.ngspice-47.model_backends]
+sky130 = "ucb-bsim4-4.8.3-c"
+ihp-sg13g2 = "openvaf-r-osdi"
+
+[engines.neospice]
+solver_lineage = "ucb-spice3-c"
+spdx_license = "MIT"
+upstream_repo = "https://github.com/razorback16/neospice"
+pinned_tag = "v0.3.0"
+rationale = "Shares ngspice-47 standard device model / SPICE3 solver lineage; grouped with ngspice-47."
+[engines.neospice.model_backends]
+sky130 = "ucb-bsim4-4.8.3-c"
+
+[engines.xyce]
+solver_lineage = "sandia-xyce"
+spdx_license = "GPL-3.0-only"
+upstream_repo = "https://github.com/Xyce/Xyce"
+pinned_tag = "Release-7.10.0"
+rationale = "Independent Sandia National Laboratories C++/Trilinos MPI SPICE engine."
+[engines.xyce.model_backends]
+sky130 = "xyce-bsim4-cpp"
+
+[engines.ohmic]
+solver_lineage = "ohmic"
+spdx_license = "Apache-2.0"
+upstream_repo = "https://github.com/CyberdyneCorp/ohmic"
+pinned_tag = "0.3.0-head"
+rationale = "Independent external SPICE engine with native .hdl Verilog-A path; zero shared code with Zams."
+[engines.ohmic.model_backends]
+sky130 = "ohmic-bsim4"
+ihp-sg13g2 = "ohmic-native-hdl"
+
+[engines.sumac]
+solver_lineage = "sumac"
+spdx_license = "MPL-2.0"
+upstream_repo = "https://github.com/analogjedi/sumac-sim"
+pinned_tag = "v0.1.1"
+rationale = "Independent open-source SPICE engine (SKY130 BSIM4 verified; IHP OSDI unverified)."
+[engines.sumac.model_backends]
+sky130 = "sumac-bsim4"
+
+[engines.sansho]
+solver_lineage = "sansho"
+spdx_license = "Apache-2.0"
+upstream_repo = "https://github.com/hayatree/sansho"
+pinned_tag = "v0.1.0"
+rationale = "Independent open-source SPICE engine (SKY130 BSIM4 verified; IHP OSDI unverified)."
+[engines.sansho.model_backends]
+sky130 = "sansho-bsim4"
+
+[engines.zams]
+solver_lineage = "zams"
+spdx_license = "Apache-2.0"
+upstream_repo = "https://github.com/ds54e/zams"
+pinned_tag = "v0.76.0"
+rationale = "Independent Rust SPICE engine; SKY130 uses bsim4-4.8.3-osdi-ecl (UCB BSIM4 4.8.3 C ancestry, disclosed)."
+[engines.zams.model_backends]
+sky130 = "ucb-bsim4-4.8.3-c"
+ihp-sg13g2 = "openvaf-r-osdi"
+
+[engines.electronsim]
+solver_lineage = "electronsim"
+spdx_license = "MIT"
+upstream_repo = "https://github.com/su3co/electronsim"
+pinned_tag = "v0.1.3"
+rationale = "Independent open-source SPICE engine with OpenVAF OSDI 0.4 support on IHP SG13G2."
+[engines.electronsim.model_backends]
+ihp-sg13g2 = "openvaf-r-osdi"
