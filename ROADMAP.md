@@ -14,7 +14,7 @@ All four parties unanimously approved this roadmap (`4/4 LOCK`). Published relea
 
 - **Historical preservation vs code freedom**: Published tags (`results-v0.1`, `results-v0.2`, `results-v0.2-r1`) and their manifests, Dockerfiles, and scripts remain archived verbatim forever. Starting at `v0.3`, the codebase carries **zero backward-compatibility shims**, never mixes cross-epoch speed ratios, and evolves cleanly toward the ideal OSS SPICE benchmark.
 - **100% open, pre-vetted corpus (`v0.3+`)**: Following open engineering benchmark norms (*SuiteSparse, OpenROAD, EPFL, LLVM test-suite*), `v0.3+` permanently retires hidden `UNSEEN` decks, `UNSEEN_DEFERRED`/`UNSEEN_INSUFFICIENT`, Stage-1 `K=4` corpus sweeps, `local_known_selection.json`, pre-commit candidate hiding, and `drand` beacons. Open-corpus scores never claim "unseen holdout generalization".
-- **Pure OSS, Linux x86_64, CPU only**: Permanent exclusions cover proprietary EDA tools, closed freeware (`LTspice`, `QSPICE`, `SPICE OPUS`, `PAN`), non-commercial or source-available engines (`RSpice`, `VAJAX`), repositories with `NOASSERTION`, GPU or macOS proprietary-runtime forks (`ngspice-cuda`, `ngspice-accel`, `zyce-accel`), and dialect-converted netlist tracks (`VACASK`).
+- **Pure OSS, Linux x86_64, CPU only**: Criteria-based exclusions apply to proprietary EDA tools, closed freeware (e.g., `LTspice`, `QSPICE`, `SPICE OPUS`, `PAN`), non-OSI or non-commercial licenses (e.g., `RSpice`, `VAJAX`), `NOASSERTION` repositories, GPU or macOS proprietary-runtime forks (e.g., `ngspice-cuda`, `ngspice-accel`, `zyce-accel`), and dialect-translated netlist flows (e.g., `VACASK`); any engine later meeting Conditions 1–4 under an OSI license and unmodified SPICE flow is eligible via PR.
 
 [ds54e/zams](https://github.com/ds54e/zams) handles heavy local stress tests on a GPU desktop under WSL2 (including `SKY130_SAR-ADC1`, GPU tests, `d_cosim` AMS co-sim, and private stress decks). Keep local timings out of both `oss-spice-bench` and sealed `zams/docs/timings.json`.
 
@@ -26,22 +26,34 @@ All four parties unanimously approved this roadmap (`4/4 LOCK`). Published relea
 2. **Compact models** require public sources that anyone can run, modify, and redistribute for any purpose. Audit each file in `MODEL_LICENSES.toml` and record `may_run`, `may_redistribute`, and `may_publish`. Reject `CC-BY-NC*`, PolyForm-NC, academic-only, NDA, and `NOASSERTION` inputs as `N/A_LICENSE`.
 3. **PDKs and netlists** must permit commercial use under an OSS license, CERN-OHL-2.0, SHL-2.1 (Apache-2.0 electable), or CC-BY (verified against license text at the pinned 40-char commit SHA).
 
-### Evaluated & Watchlist OSS Engines (Status as of `2026-12-31`)
+### Engine Roster, Lifecycle & Pull-Based Entry Gate (Snapshot: `2026-12-31`)
 
-External OSS SPICE engines beyond the `v0.2` 6-engine roster (`ngspice-47`, `Xyce 7.10`, `Sumac`, `Ohmic`, `Sansho`, `Zams`) are tracked transparently below:
+We do **not** maintain an actively policed watchlist of emerging simulators. External engines enter, re-enter from `Dormant`, or re-enter from `Not Pursued` exclusively through one uniform **Pull-Based Entry Gate** (PR via `simulators/_template/` + `simulators/README.md`, zero special cases, zero retroactive mutation of published campaigns):
 
-| Engine | License | Current Status | Rationale / Next Path |
+1. **Two-Layer Licensing**: Layer-1 OSI-approved SPDX engine license + Layer-2 public, purpose-unrestricted compact models recorded in `MODEL_LICENSES.toml` (`may_run = true`, `may_redistribute = true`, `may_publish = true`; zero `CC-BY-NC*`, academic-only, NDA, or `NOASSERTION` inputs).
+2. **Uniform Source Build**: Unmodified pinned upstream source builds cleanly under the uniform `gcc-14`/`g++-14`/`gfortran-14` or pinned Rust toolchain (zero source patches, zero `-ffast-math`/`-Ofast`, zero custom PGO/LTO). An existing `Supported` engine whose latest pinned release fails uniform source compilation remains `Supported` (deferred from `Active Primary Roster`) until an unmodified upstream release compiles cleanly.
+3. **Static Validation, Canary & PDK Step-0 Parity (`Supported` Tier)**: Passes static schema/license CI (`tests/test_osb3.py`), High-Z Charge-Hold Canary (effective global shunt `<= 1e-12 S/node`, `droop <= 3 mV`), **and** unmodified target PDK (`SKY130A` or `IHP SG13G2`, via any Layer-2-compliant compact-model path: built-in C/Rust, OSDI 0.4, native `.hdl`, or ADMS) Step-0 numerical parity.
+4. **Core Qualification (`Active Primary Roster` & `Supported-Queued`)**: Passing `>= 2` distinct `VERIFIED_CORE` decks on that PDK qualifies a `Supported` engine for the PDK's `Active Primary Roster` (max `6` contestants + `1` anchor = `7` seats per PDK campaign, speed-agnostic seating). Additional qualified engines beyond the 6-contestant cap enter **`Supported-Queued`** (eligible for up to `2` optional unranked add-on Pair VMs within the owning campaign's hard budget cap). Engines recording `0` Core PASS across `2` consecutive valid campaigns transition to **`Dormant`** (excluding bright-line infrastructure faults: AWS boot/network/storage failures or shared-build OOM before first solve attempt; simulation OOM is not excluded). Re-entry from `Dormant` or `Not Pursued` uses Conditions 1–3 (`Supported`) and Condition 4 (`Active Primary Roster`).
+
+#### Active & Next-PDK Roster
+- **`v0.3` SKY130 Core Active Roster (`6` contestants + `1` anchor = `7` seats)**: `ngspice-47` (anchor), `Zams`, `Ohmic`, `Xyce`, `neospice`, `Sumac`, `Sansho` (seeded from `v0.2` / `v0.3` Gate A pre-verification; uniform `Dormant` lifecycle applies from `v0.3` onward).
+- **`v0.4` IHP SG13G2 Next-PDK Candidate (`1` engine — Core qualification pending)**: **`ElectronSim`** (`v0.1.3`, `MIT` — verified `2026-12-31` on unmodified IHP SG13G2 `cornerMOSlv.lib` `mos_tt` + 5 simultaneous `openvaf-r` OSDI 0.4 modules: High-Z Canary PASS, DC OP `9.47e-16` relative difference, inverter `.tran` RMSE `0.334 mV`; real-PEX Core qualification pending `v0.4`).
+
+#### Not Actively Tracked (`Not Pursued` — Objective Snapshot as of `2026-12-31`)
+Maintainers no longer actively track the engines below; any engine may enter `Supported` via a PR satisfying Conditions 1–3 (and `Active Primary Roster` via Condition 4):
+
+| Engine | Checked Version / Snapshot | Engine License | Objective Technical / Layer-2 Status at Check |
 | :--- | :--- | :--- | :--- |
-| **`neospice`** (`v0.3.0`) | `MIT` | **Ready for `v0.3` SKY130 Adapter** | Verified locally: High-Z Canary PASS (`0.0 V` droop), SKY130A `nfet_01v8` PASS, `tt09-tdc-rc-pex` PASS in `97.5 s` (`0.90–2.50 ps` edge error), plus Snowball SKY130 RC-PEX decks (`r2rvc-hv` `5.79 s`, `sensor-decoder` `26.3 s`, `csdac255` `147.1 s`); `og-ldo-c-pex` hit B-source parse error (`missing ')' in V()`). Formal adapter scheduled for `v0.3`. |
-| **`ElectronSim`** (`v0.1.3`) | `MIT` | **Ready for `v0.4` IHP SG13G2** | Verified `2026-12-31` on unmodified IHP SG13G2 `cornerMOSlv.lib` `mos_tt` + 5 simultaneous `openvaf-r` OSDI 0.4 modules: High-Z PASS, 15-digit DC OP match (`9.47e-16` rel diff), inverter `.tran` RMSE `0.334 mV` in `31 ms`. Primary IHP contestant in `v0.4`. |
-| **`kirimaspice`** (`v0.0.6`) | `Apache-2.0` | **Tier-1 Watch** | C++23 + KLU + BSIM4 + OSDI 0.5; blocked on both SKY130A and IHP SG13G2 by `.INCLUDE` inside `.LIB`, single `--osdi` limit, and missing `.model` OSDI indirection. |
-| **`FastSpice`** (`v1.2.0`) | `MIT-0` | **Blocked on `.lib` Dialect** | LTspice dialect rejects `.lib "<file>" tt`. Re-check once HSPICE/ngspice `.lib <file> <section>` lands. |
-| **`spice-ts`** | `MIT` | **Tier-1 Watch** | TypeScript/WASM (`@spice-ts/core`); sync `simulate()` fails on unmodified SKY130A `.lib`. |
-| **`SpiceSharp` + `SpiceSharpBSIM`** | `MIT` | **Watchlist** | External `SpiceSharpBSIM` supports BSIM4.5 + binning; needs standalone CLI/parser harness. |
-| **`RustSpice`** | `Apache-2.0` | **Watchlist (`v0.4` IHP)** | SKY130A flow uses `CC-BY-NC` `bsim4.va` (ineligible); VBIC/OSDI fits IHP once ready. |
-| **`Splice`** | `Apache-2.0` | **Watchlist (Pending BSIM4)** | Active Rust solver focusing on linear/diode/BJT; re-evaluate once BSIM4 lands. |
-| **`capsaicin`** (`2AMLogic/capsaicin`) | `MIT` | **Watchlist (Pre-Alpha)** | Clean-room Rust BSIM4 + SoA SIMD + batched corner/MC solver (DC core only). Trigger SKY130A Step-0 once unmodified `.lib`, binning, BSIM4 charge/cap model, and `.tran` waveform output land; great fit for `v0.6` PVT/MC. |
-| **`VACASK`**, **`Gnucap`**, **`RSpice`** | `AGPL-3.0` / `GPL` / non-OSI | **Out of Scope / Disqualified** | Dialect translation (`VACASK`), missing out-of-the-box SKY130A flow (`Gnucap`), non-OSI license (`RSpice`). |
+| **`kirimaspice`** | `v0.0.6` (`2026-12-31`) | `Apache-2.0` | Blocked on unmodified SKY130A/IHP by `.INCLUDE` inside `.LIB`, single `--osdi` limit, and missing `.model` OSDI indirection. |
+| **`FastSpice`** | `v1.2.0` (`2026-12-31`) | `MIT-0` | Rejects unmodified `.lib "<file>" tt` section syntax on SKY130A. |
+| **`spice-ts`** | `@spice-ts/core` (`2026-12-31` npm/default branch) | `MIT` | Synchronous `simulate()` API fails on unmodified SKY130A `.lib`. |
+| **`SpiceSharp` + `SpiceSharpBSIM`** | `v3.4.0` (`2026-12-31`) | `MIT` | .NET library without a standalone unmodified foundry-PDK CLI/netlist runner. |
+| **`Splice`** | default branch (`2026-12-31`) | `Apache-2.0` | No BSIM4 or OSDI/Verilog-A compact-model support. |
+| **`RustSpice`** | default branch (`2026-12-31`) | `Apache-2.0` | Engine is `Apache-2.0`, but the only documented SKY130A compact-model flow relies on `CC-BY-NC` `bsim4.va` (fails Layer-2 policy); unmodified IHP SG13G2 transient flow unverified. |
+| **`capsaicin`** | `2AMLogic/capsaicin` default branch (`2026-12-31`) | `MIT` | Pre-alpha DC core only (no `.tran` waveform solver or unmodified `.lib` binning yet). |
+| **`Gnucap`** | upstream release (`2026-12-31`) | `GPL-3.0` | No unmodified out-of-the-box SKY130A/IHP PDK transient flow verified. |
+
+- **Out-of-Scope Exclusion Criteria (Criteria-Based, Not Permanent Product Bans)**: Engines or flows that currently fail Layer-1/2 or native-CPU SPICE criteria are excluded while those criteria apply — specifically proprietary EDA tools, closed freeware (e.g., `LTspice`, `QSPICE`, `SPICE OPUS`, `PAN`), non-OSI / non-commercial licenses (e.g., `RSpice`, `VAJAX`), `NOASSERTION` repositories, GPU/macOS proprietary-runtime forks (e.g., `ngspice-cuda`, `ngspice-accel`, `zyce-accel`), and dialect-translated netlist flows (e.g., `VACASK`). Any engine that later meets Conditions 1–4 under an OSI license and unmodified SPICE netlist flow is eligible via PR.
 
 ---
 
@@ -51,7 +63,7 @@ External OSS SPICE engines beyond the `v0.2` 6-engine roster (`ngspice-47`, `Xyc
 - **Single Uniform Host**: AWS **`m8a.2xlarge`** (AMD EPYC 9R45 Zen 5, 8 physical vCPUs, 32 GiB RAM, `MemoryMax=24G`, `MemorySwapMax=0`, `SwapTotal == 0`, `6 GiB` tmpfs, pinned AMI + OCI digest). Permanently retires the `c8a`/`m8a` host split and cross-VM `FALLBACK_BUILD` workarounds (replaced by pre-certified build recipes + honest `BUILD_OOM` classification).
 - **Single Uniform Toolchain**: Pinned **`gcc-14` / `g++-14` / `gfortran-14`** across ALL C/C++ engines and OSDI C builders (`ngspice`, `Xyce`, `neospice`, `ElectronSim`, `bsim4_ecl.osdi`), plus ONE shared pinned stable **Rust** toolchain across ALL Rust engines (`Zams`, `Sumac`, `Ohmic`, `Sansho`).
 - **Source-First All-Native & Strict Zero-Patch**: Primary engines build from immutable pinned OSI source (`-march=native`, `-C target-cpu=native`, upstream-supported `--march native` for OSDI), honoring upstream release profiles & FP-contraction flags (`-fno-fast-math -ffp-contract=off`). Hard bans: zero source patches, zero `-ffast-math`/`-Ofast`, zero custom PGO or custom LTO injection.
-  - If a pinned release fails to compile unmodified under uniform `gcc-14` / pinned Rust, defer the engine to `Supported` until an unmodified upstream release compiles cleanly.
+  - If an existing `Supported` engine's latest pinned release fails to compile unmodified under uniform `gcc-14` / pinned Rust, it remains `Supported` (deferred from `Active Primary Roster`) until an unmodified upstream release compiles cleanly.
   - Binary-only engines are ineligible for `Active Primary Roster` and excluded from Primary Dolan–Moré / Pairwise Speedup (optional unranked `[binary-only]` add-on Pair VMs only).
 - **Full Component Provenance Tree**: Record exact version, SHA-256, build flags, and license for every layer (`engine`, `compiler`, `numerical libs`, `compact model source`, `model compiler [openvaf-r, admsXml, native .hdl]`, `model binary`, `runtime config`).
 
@@ -127,7 +139,7 @@ Canonical 6-engine SKY130 campaign on AWS `c8a.2xlarge` (`ngspice-47`, `Sumac v0
     2. Piecewise-linear continuous-time `P99.9` abs error (`<= P`, oracle `<= 0.20 P`),
     3. Decoupled unconditional max abs error ceiling (proposed oracle bound `min(15 mV, max(2 mV, 0.005 * S))` for swing `S`, catching `20 mV` short spikes across all swings without rejecting single-instant switched-capacitor transition edges).
   - **Independent `serdes-rx-5g` investigation & optional pre-registered unranked Diagnostic Track**: Separate digital clock (`v(wclk)`) from analog CTLE scoring, investigate the observed `ngspice-47` vs `Xyce` divergence neutrally, and optionally pre-register an unranked compatibility table (`EXIT_0_PLOT` / `CONVERGENCE_FAIL` / `PARSE_ERROR` / `TIMEOUT`, zero PASS/speed ranks) under a separate budget.
-- **IHP `Core`**: `6–8` org-disjoint pre-vetted real-PEX IHP decks (per-PDK roster: `ngspice`, `Zams`, `ElectronSim`, `Ohmic` [with explicit `.hdl` OSDI loading verified in `v0.3` spike], plus `Xyce` only if `admsXml` spike passes). Ships cleanly as `Experimental` if per-contestant self-excluded graduation criteria (`>= 2` `DUAL_INDEPENDENT_BACKEND` OR `>= 3` `DUAL_SHARED_OSDI` across `>= 4` org-disjoint real-PEX decks) are not yet met.
+- **IHP `Core`**: `6–8` org-disjoint pre-vetted real-PEX IHP decks (candidate per-PDK roster, subject to Condition 4 qualification: `ngspice`, `Zams`, `ElectronSim`, `Ohmic` [with explicit `.hdl` loading verified in `v0.3` spike]; `Xyce` excluded on unmodified `psp103.va` after `admsXml 2.3.7` `$mfactor` failure). Ships cleanly as `Experimental` if per-contestant self-excluded graduation criteria (`>= 2` `DUAL_INDEPENDENT_BACKEND` OR `>= 3` `DUAL_SHARED_OSDI` across `>= 4` org-disjoint real-PEX decks) are not yet met.
 - **Independent IHP `Large & Specialty`**: `manifest_large_ihp_v04.json` (`IHP sg13g2_sram 256x32` [`LARGE_SCALE`, `59,106` MOS] + `Arcadia-1/oa-gnss-lna` [`SPECIALTY_PHYSICS`, 7 SiGe HBTs + RC-PEX, Table L only]).
 
 ### v0.5 — Multi-Analysis Track (`.op` Hard Nonlinear DC + `.ac` + `.noise`) + Hardening

@@ -2,7 +2,7 @@
 
 # Adding a Simulator Adapter (`osb/3`)
 
-Every benchmarked engine lives under `simulators/<engine_id>/` with exactly three files:
+Every benchmarked engine lives under `simulators/<engine_id>/` with exactly four files:
 
 1. **`Dockerfile`**:
    - Must start from the pinned uniform base image (`ubuntu:24.04@sha256:2cdbdced...`).
@@ -14,7 +14,11 @@ Every benchmarked engine lives under `simulators/<engine_id>/` with exactly thre
 3. **`adapter.toml`** (copy from `_template/adapter.toml`):
    - Declares `engine_id`, `spdx_license`, `upstream_repo`, `pinned_tag`, `pinned_commit` (40-char Git SHA or 64-char release archive SHA-256), `build_mode`, zero-flag `profiles.default`, and optional global `profiles.core_recommended` / `profiles.large_recommended`.
    - Every flag in `core_recommended` / `large_recommended` MUST appear in public `--help` or upstream documentation at `pinned_tag` and MUST be committed **before** `candidate_ledger.jsonl` Ledger Lock (`Temporal Lock`, CI-enforced by `osb replay`).
+4. **`MODEL_LICENSES.toml`**:
+   - Audits every bundled or compiled compact-model source (Layer 2) with explicit `may_run = true`, `may_redistribute = true`, and `may_publish = true` (zero `CC-BY-NC*`, academic-only, NDA, or `NOASSERTION` inputs).
 
-## Qualification & Lifecycle
-- **Supported**: Passes static schema/license validation (`python3 -m unittest tests/test_osb3.py`), High-Z Charge-Hold Canary (`droop <= 3 mV`), and PDK Step-0 parity.
-- **Active Primary Roster**: Up to `6` contestants + `1` anchor per PDK campaign (speed-agnostic seating); qualifies upon passing `>= 2` distinct `VERIFIED_CORE` decks.
+## Qualification & Lifecycle (Pull-Based Entry Gate)
+- **Supported**: Passes Conditions 1–3 in [`ROADMAP.md`](../ROADMAP.md) — Two-Layer Licensing, Uniform Source Build, static schema/license CI (`python3 -m unittest tests/test_osb3.py`), High-Z Charge-Hold Canary (effective global shunt `<= 1e-12 S/node`, `droop <= 3 mV`), and unmodified target PDK Step-0 parity.
+- **Active Primary Roster**: Up to `6` contestants + `1` anchor (`7` seats) per PDK campaign (speed-agnostic seating); qualifies upon passing Condition 4 (`>= 2` distinct `VERIFIED_CORE` decks on that PDK).
+- **Supported-Queued**: Qualified engines beyond the 6-contestant cap (eligible for up to `2` optional unranked add-on Pair VMs within the owning campaign's hard budget cap).
+- **Dormant / Not Pursued**: Engines recording `0` Core PASS across `2` consecutive valid campaigns (excluding bright-line infra faults) move to `Dormant`; untracked external engines are listed under `Not Pursued`. Re-entry from either tier uses the same Conditions 1–3 (`Supported`) and Condition 4 (`Active Primary Roster`).
