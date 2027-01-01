@@ -36,6 +36,7 @@ import v02_runner as v2r
 from . import ORACLE_AGREE_MAX_FRACTION, OSB_PROTOCOL_ID, OSB_SCHEMA_VERSION
 from .audit import validate_manifest_basic, verify_manifest_matches_locked_evidence
 from .build import build_engine_image
+from .cache import assert_cache_allowed, ensure_engine_image
 from .run import run_pair_deck_block, write_pair_evidence
 from .schema import canonical_json, require, sha256_canonical, strict_json_loads
 from .verify import extract_max_q_fraction, score_against_all_oracles
@@ -352,18 +353,39 @@ def run_ref_mode(args, manifest: dict[str, Any], repo_root: Path) -> None:
     specs: dict[str, hr.AdapterSpec] = {}
     cfgs: dict[str, dict[str, Any]] = {}
     provenance: dict[str, Any] = {}
-    for oid in oracles:
-        adir = repo_root / "simulators" / oid
-        cfg = tomllib.loads((adir / "adapter.toml").read_text(encoding="utf-8"))
-        b = build_engine_image(adir, cfg, runtime=args.runtime)
-        require(b["status"] == "BUILT", f"failed building oracle {oid}: {b.get('status')} {b.get('error')}")
-        cfgs[oid] = cfg
-        provenance[oid] = b["provenance"]
-        specs[oid] = hr.load_adapter(
-            adir,
-            image_ref=b["image_tag"],
-            image_digest=b["provenance"].get("image_id"),
-        )
+    cache_mode = getattr(args, "cache_mode", "off")
+    cache_root = getattr(args, "cache_root", None)
+    assert_cache_allowed(manifest.get("suite_id"), cache_mode)
+    leases = []
+    try:
+        for oid in oracles:
+            adir = repo_root / "simulators" / oid
+            cfg = tomllib.loads((adir / "adapter.toml").read_text(encoding="utf-8"))
+            b = (
+                build_engine_image(adir, cfg, runtime=args.runtime)
+                if cache_mode == "off"
+                else ensure_engine_image(
+                    adir, cfg, environment_id=M8A_ENV_ID, suite_id=manifest.get("suite_id"),
+                    runtime=args.runtime, cache_mode=cache_mode, cache_root=cache_root,
+                )
+            )
+            if b.get("lease") is not None:
+                leases.append(b["lease"])
+            require(b["status"] == "BUILT", f"failed building oracle {oid}: {b.get('status')} {b.get('error')}")
+            cfgs[oid] = cfg
+            provenance[oid] = b["provenance"]
+            specs[oid] = hr.load_adapter(
+                adir,
+                image_ref=b["image_tag"],
+                image_digest=b["provenance"].get("image_id"),
+            )
+        _run_ref_mode_body(args, manifest, pdk_dir, assets_dir, work_parent, specs, cfgs, provenance)
+    finally:
+        for lease in leases:
+            lease.release()
+
+
+def _run_ref_mode_body(args, manifest, pdk_dir, assets_dir, work_parent, specs, cfgs, provenance) -> None:
 
     # Anchor High-Z Canary (default & core_recommended) with actual profile threads & settings
     anchor_rec_setting = _extract_setting(cfgs[ANCHOR_ENGINE]["profiles"]["core_recommended"]["flags"])
@@ -550,18 +572,39 @@ def run_pair_mode(args, manifest: dict[str, Any], repo_root: Path) -> None:
     specs: dict[str, hr.AdapterSpec] = {}
     cfgs: dict[str, dict[str, Any]] = {}
     prov: dict[str, Any] = {}
-    for eng in (ANCHOR_ENGINE, cont):
-        adir = repo_root / "simulators" / eng
-        cfg = tomllib.loads((adir / "adapter.toml").read_text(encoding="utf-8"))
-        b = build_engine_image(adir, cfg, runtime=args.runtime)
-        require(b["status"] == "BUILT", f"failed building {eng}: {b.get('status')} {b.get('error')}")
-        cfgs[eng] = cfg
-        prov[eng] = b["provenance"]
-        specs[eng] = hr.load_adapter(
-            adir,
-            image_ref=b["image_tag"],
-            image_digest=b["provenance"].get("image_id"),
-        )
+    cache_mode = getattr(args, "cache_mode", "off")
+    cache_root = getattr(args, "cache_root", None)
+    assert_cache_allowed(manifest.get("suite_id"), cache_mode)
+    leases = []
+    try:
+        for eng in (ANCHOR_ENGINE, cont):
+            adir = repo_root / "simulators" / eng
+            cfg = tomllib.loads((adir / "adapter.toml").read_text(encoding="utf-8"))
+            b = (
+                build_engine_image(adir, cfg, runtime=args.runtime)
+                if cache_mode == "off"
+                else ensure_engine_image(
+                    adir, cfg, environment_id=M8A_ENV_ID, suite_id=manifest.get("suite_id"),
+                    runtime=args.runtime, cache_mode=cache_mode, cache_root=cache_root,
+                )
+            )
+            if b.get("lease") is not None:
+                leases.append(b["lease"])
+            require(b["status"] == "BUILT", f"failed building {eng}: {b.get('status')} {b.get('error')}")
+            cfgs[eng] = cfg
+            prov[eng] = b["provenance"]
+            specs[eng] = hr.load_adapter(
+                adir,
+                image_ref=b["image_tag"],
+                image_digest=b["provenance"].get("image_id"),
+            )
+        _run_pair_mode_body(args, manifest, cont, msha, ref_sha, ref_blob, pdk_dir, assets_dir, work_parent, specs, cfgs, prov)
+    finally:
+        for lease in leases:
+            lease.release()
+
+
+def _run_pair_mode_body(args, manifest, cont, msha, ref_sha, ref_blob, pdk_dir, assets_dir, work_parent, specs, cfgs, prov) -> None:
 
     rec_flags = list(cfgs[cont]["profiles"]["core_recommended"]["flags"])
     def_flags = list(cfgs[cont]["profiles"]["default"]["flags"])
@@ -713,11 +756,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-swap-check", action="store_true")
     p.add_argument("--forbid-zams", action="store_true")
     p.add_argument("--quick-calib", action="store_true")
+    p.add_argument("--cache-mode", choices=("off", "local", "s3-read", "s3-rw"), default="off")
+    p.add_argument("--cache-root", type=Path, default=None)
     args = p.parse_args(argv)
     args.enforce_swap_zero = not args.no_swap_check
 
     manifest = strict_json_loads(args.manifest.read_text(encoding="utf-8"))
     validate_manifest_basic(manifest)
+    assert_cache_allowed(manifest.get("suite_id"), args.cache_mode)
     suite_dir = args.manifest.resolve().parent
     lp, p1p, regp = (
         suite_dir / "candidate_ledger.jsonl",

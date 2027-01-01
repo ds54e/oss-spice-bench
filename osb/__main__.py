@@ -9,6 +9,12 @@ import sys
 from pathlib import Path
 
 from .audit import build_suite_manifest, render_admission_audit
+from .cache import (
+    compute_image_cache_key,
+    inspect_and_validate_image_archive,
+    probe_host_cpu_signature,
+    prune_local_cache,
+)
 from .collect import REPLAY_INPUTS_SCHEMA, collect_campaign
 from .diff import diff_campaigns, render_diff_markdown
 from .replay import assert_replay_matches_published, replay_campaign
@@ -80,6 +86,20 @@ def main(argv: list[str] | None = None) -> int:
     p_rep.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
     p_rep.add_argument("--published-dir", type=Path)
     p_rep.add_argument("--audit-path", type=Path, default=None)
+
+    p_cache = sub.add_parser("cache", help="Manage opt-in container image cache (for v0.3 Wave 2 / v0.4+)")
+    cache_sub = p_cache.add_subparsers(dest="cache_cmd", required=True)
+    p_ck = cache_sub.add_parser("key", help="Print host CPU signature and cache key for an adapter")
+    p_ck.add_argument("--adapter-dir", type=Path, required=True)
+    p_ck.add_argument("--environment-id", required=True)
+    p_cp = cache_sub.add_parser("prune", help="Safely prune stale cached images respecting containers and leases")
+    p_cp.add_argument("--runtime", choices=("docker", "podman"), default="docker")
+    p_cp.add_argument("--cache-root", type=Path, default=None)
+    p_cp.add_argument("--keep-per-engine", type=int, default=2)
+    p_cp.add_argument("--dry-run", action="store_true")
+    p_cv = cache_sub.add_parser("verify-archive", help="Fail-closed pre-load validation of a .tar.zst image archive")
+    p_cv.add_argument("archive", type=Path)
+    p_cv.add_argument("--expected-image-id", default=None)
 
     args = p.parse_args(argv)
 
@@ -174,6 +194,42 @@ def main(argv: list[str] | None = None) -> int:
         else:
             sys.stdout.write(rep["summary_md"])
         return 0
+
+    if args.cmd == "cache":
+        if args.cache_cmd == "key":
+            import tomllib
+            from .build import compute_engine_build_id
+            cfg = tomllib.loads((args.adapter_dir / "adapter.toml").read_text(encoding="utf-8"))
+            prov = compute_engine_build_id(args.adapter_dir, cfg)
+            sig = probe_host_cpu_signature()
+            key = compute_image_cache_key(
+                environment_id=args.environment_id,
+                engine_build_id=prov["engine_build_id"],
+                cpu_sig_sha256=sig["cpu_sig_sha256"],
+            )
+            print(json.dumps({
+                "engine_id": cfg["engine_id"],
+                "environment_id": args.environment_id,
+                "engine_build_id": prov["engine_build_id"],
+                "cpu_sig_sha256": sig["cpu_sig_sha256"],
+                "cache_key": key,
+            }, indent=2, sort_keys=True))
+            return 0
+        if args.cache_cmd == "prune":
+            res = prune_local_cache(
+                runtime=args.runtime,
+                cache_root=args.cache_root,
+                keep_per_engine=args.keep_per_engine,
+                dry_run=args.dry_run,
+            )
+            print(json.dumps(res, indent=2, sort_keys=True))
+            return 0
+        if args.cache_cmd == "verify-archive":
+            info = inspect_and_validate_image_archive(
+                args.archive, expected_image_id=args.expected_image_id,
+            )
+            print(json.dumps(info, indent=2, sort_keys=True))
+            return 0
 
     return 1
 

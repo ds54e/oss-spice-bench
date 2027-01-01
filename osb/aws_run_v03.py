@@ -150,6 +150,69 @@ def _verify_downloaded_complete_done(out_dir: Path, *, mode: str, campaign_id: s
     return done
 
 
+def build_ec2_run_instances_args(
+    *,
+    client_token: str,
+    instance_type: str,
+    ami: str,
+    key_name: str,
+    security_group: str,
+    subnet: str,
+    userdata: str,
+    vm_id: str,
+    project_tag: str,
+    campaign_id: str,
+    volume_size_gb: int = 60,
+) -> list[str]:
+    """Construct IAM-compliant EC2 run-instances CLI arguments (IMDSv2, encrypted gp3, instance+volume tags)."""
+    metadata_opts = json.dumps({
+        "HttpTokens": "required",
+        "HttpEndpoint": "enabled",
+        "HttpPutResponseHopLimit": 2,
+    })
+    bdm = json.dumps([{
+        "DeviceName": "/dev/sda1",
+        "Ebs": {
+            "VolumeSize": int(volume_size_gb),
+            "VolumeType": "gp3",
+            "DeleteOnTermination": True,
+            "Encrypted": True,
+        },
+    }])
+    net_ifs = json.dumps([{
+        "DeviceIndex": 0,
+        "Groups": [security_group],
+        "SubnetId": subnet,
+        "AssociatePublicIpAddress": True,
+        "DeleteOnTermination": True,
+    }])
+    tag_list = [
+        {"Key": "Name", "Value": vm_id},
+        {"Key": "Project", "Value": project_tag},
+        {"Key": "Campaign", "Value": campaign_id},
+        {"Key": "RunId", "Value": vm_id},
+    ]
+    tags = json.dumps([
+        {"ResourceType": "instance", "Tags": tag_list},
+        {"ResourceType": "volume", "Tags": tag_list},
+    ])
+    return [
+        "ec2", "run-instances",
+        "--client-token", client_token,
+        "--instance-type", instance_type,
+        "--image-id", ami,
+        "--key-name", key_name,
+        "--instance-initiated-shutdown-behavior", "terminate",
+        "--metadata-options", metadata_opts,
+        "--user-data", userdata,
+        "--block-device-mappings", bdm,
+        "--network-interfaces", net_ifs,
+        "--tag-specifications", tags,
+        "--query", "Instances[0].InstanceId",
+        "--output", "text",
+    ]
+
+
 def launch_and_run_m8a_vm(args) -> None:
     # Refuse dirty out_dir carrying stale complete.done!
     if (args.out_dir / "complete.done").exists():
@@ -207,18 +270,19 @@ def launch_and_run_m8a_vm(args) -> None:
     )
     print(f"[aws] reserved {budget['new_cents']}c (total {budget['total_cents']}c / cap {budget['cap_cents']}c) token={client_token}", flush=True)
 
-    bdm = json.dumps([{
-        "DeviceName": "/dev/sda1",
-        "Ebs": {"VolumeSize": 60, "VolumeType": "gp3", "DeleteOnTermination": True},
-    }])
-    tags = json.dumps([{
-        "ResourceType": "instance",
-        "Tags": [
-            {"Key": "Name", "Value": args.vm_id},
-            {"Key": "Project", "Value": args.project_tag},
-            {"Key": "Campaign", "Value": args.campaign_id},
-        ],
-    }])
+    run_args = build_ec2_run_instances_args(
+        client_token=client_token,
+        instance_type=M8A_INSTANCE_TYPE,
+        ami=args.ami,
+        key_name=args.key_name,
+        security_group=args.security_group,
+        subnet=args.subnet,
+        userdata=userdata,
+        vm_id=args.vm_id,
+        project_tag=args.project_tag,
+        campaign_id=args.campaign_id,
+        volume_size_gb=60,
+    )
 
     iid: str | None = None
     ip = ""
@@ -235,23 +299,7 @@ def launch_and_run_m8a_vm(args) -> None:
 
     try:
         try:
-            iid = _aws(
-                args.aws_profile, "ec2", "run-instances",
-                "--client-token", client_token,
-                "--instance-type", M8A_INSTANCE_TYPE,
-                "--image-id", args.ami,
-                "--key-name", args.key_name,
-                "--security-group-ids", args.security_group,
-                "--subnet-id", args.subnet,
-                "--associate-public-ip-address",
-                "--instance-initiated-shutdown-behavior", "terminate",
-                "--user-data", userdata,
-                "--block-device-mappings", bdm,
-                "--tag-specifications", tags,
-                "--query", "Instances[0].InstanceId",
-                "--output", "text",
-                timeout_s=120,
-            ).strip()
+            iid = _aws(args.aws_profile, *run_args, timeout_s=120).strip()
         except Exception as exc:
             leaked = find_instances_by_client_token(args.aws_profile, client_token)
             if leaked:
