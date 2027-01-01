@@ -387,10 +387,10 @@
         "vbic_1p3.osdi",
         "mosvar.osdi"
       ],
-      "sha256": "4567e391cbfb5b133a88106f412cb8c296074ed3d68e9a2e29469e064a91ac8f",
+      "sha256": "b12b7b1726d103e18c2588c3a1f91f8475cf03df8a3bde14d919797d221e3110",
       "spdx_license": "GPL-3.0-only",
-      "url": "https://github.com/OpenVAF/OpenVAF-Reloaded/releases/download/v24.0.3mob/openvaf-r-v24.0.3mob-linux-x86_64.tar.gz",
-      "version": "v24.0.3mob"
+      "url": "https://github.com/OpenVAF/OpenVAF-Reloaded/releases/download/v24.0.2mob/openvaf-r-v24.0.2mob-linux-x86_64.tar.gz",
+      "version": "v24.0.2mob"
     },
     "spdx_license": "Apache-2.0",
     "temperature_c": 27,

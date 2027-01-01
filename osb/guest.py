@@ -12,6 +12,7 @@ Connects frozen osb/4 manifests (`suites/{sky130-large-v0.4,ihp-core-v0.4}/manif
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import math
 import os
@@ -494,6 +495,13 @@ def stage_ihp_pdk_and_osdi(manifest: dict[str, Any], dest_root: Path) -> tuple[P
     for mod in expected_osdi_mods:
         mp = osdi_dir / mod
         require(mp.is_file(), f"expected compiled OSDI module missing: {mp}")
+        lib = ctypes.CDLL(str(mp))
+        abi_maj = int(ctypes.c_uint32.in_dll(lib, "OSDI_VERSION_MAJOR").value)
+        abi_min = int(ctypes.c_uint32.in_dll(lib, "OSDI_VERSION_MINOR").value)
+        require(
+            (abi_maj, abi_min) == (0, 4),
+            f"compiled OSDI module {mod} has unsupported ABI {abi_maj}.{abi_min} (expected 0.4 for equal multi-engine support)",
+        )
         osdi_hashes[mod] = _sha256_file(mp)
 
     marker_obj = {
@@ -687,9 +695,15 @@ def run_highz_canary(
         memory_gb=memory_gb,
         timeout_s=60,
         exec_wrapper=exec_wrapper,
+        # Canary is the first container invocation per freshly built image on cold EBS
+        # and is an untimed physical correctness gate; allow 15s cold mount overhead.
+        startup_overhead_s=5.0,
         tmp_parent=tmp_parent,
     )
     res = exec_fn(engine_id, "CANARY", 0)
+    if res.get("status") == "INFRA_INVALID":
+        # One bounded warm retry strictly for cold container startup overhead; never retry physical/solver failures.
+        res = exec_fn(engine_id, "CANARY", 1)
     if res.get("status") != "OK" or not isinstance(res.get("waveform"), dict):
         return {"passed": False, "status": res.get("status"), "error": res.get("error") or res.get("stderr_tail")}
     return evaluate_highz_canary_waveform(res["waveform"], wall_s=res.get("wall_s"))

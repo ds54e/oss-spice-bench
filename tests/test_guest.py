@@ -345,6 +345,59 @@ class TestOsb4Guest(unittest.TestCase):
                 self.assertTrue((merged_dir / "STATIC_AUDIT.md").is_file())
                 self.assertTrue((merged_dir / "consensus_report.json").is_file())
 
+    def test_run_highz_canary_retries_only_infra_invalid(self) -> None:
+        from unittest import mock
+        from osb.guest import run_highz_canary
+
+        good_wf = {"time": [0.0, 1e-10, 50e-9, 100e-9], "v(n1)": [0.0, 1.0, 1.0, 1.0]}
+        droop_wf = {"time": [1e-11, 50e-9, 100e-9], "v(n1)": [1.0, 0.995, 0.990]}
+
+        calls_infra: list[int] = []
+        def fake_exec_infra(_eng: str, _phase: str, rep: int) -> dict:
+            calls_infra.append(rep)
+            if rep == 0:
+                return {"status": "INFRA_INVALID", "error": "cold mount gap"}
+            return {"status": "OK", "wall_s": 0.02, "waveform": good_wf}
+
+        with mock.patch("osb.guest.make_container_exec_fn", return_value=fake_exec_infra) as m_mk:
+            res = run_highz_canary(
+                engine_id="electronsim",
+                runtime="docker",
+                run_id="r1",
+                image="img",
+                canary_deck_path=Path("/tmp/c.sp"),
+                threads=4,
+                cpus=4,
+                memory_gb=4,
+                exec_wrapper=None,
+                tmp_parent=None,
+            )
+            self.assertTrue(res["passed"])
+            self.assertEqual(calls_infra, [0, 1])
+            self.assertEqual(m_mk.call_args.kwargs.get("startup_overhead_s"), 5.0)
+
+        calls_droop: list[int] = []
+        def fake_exec_droop(_eng: str, _phase: str, rep: int) -> dict:
+            calls_droop.append(rep)
+            return {"status": "OK", "wall_s": 0.02, "waveform": droop_wf}
+
+        with mock.patch("osb.guest.make_container_exec_fn", return_value=fake_exec_droop):
+            res2 = run_highz_canary(
+                engine_id="cheater",
+                runtime="docker",
+                run_id="r2",
+                image="img",
+                canary_deck_path=Path("/tmp/c.sp"),
+                threads=4,
+                cpus=4,
+                memory_gb=4,
+                exec_wrapper=None,
+                tmp_parent=None,
+            )
+            self.assertFalse(res2["passed"])
+            self.assertEqual(res2["status"], "FAIL_DROOP")
+            self.assertEqual(calls_droop, [0])
+
 
 if __name__ == "__main__":
     unittest.main()

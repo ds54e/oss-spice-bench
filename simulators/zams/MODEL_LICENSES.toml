@@ -10,7 +10,7 @@ may_publish = true
 [[models]]
 name = "ihp-psp103-osdi"
 spdx = "LicenseRef-Si2-CMC-PSP103"
-source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/psp103/psp103.va compiled via OpenVAF-Reloaded v24.0.3mob (GPL-3.0)"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/psp103/psp103.va compiled via OpenVAF-Reloaded v24.0.2mob (GPL-3.0)"
 may_run = true
 may_redistribute = true
 may_publish = true
@@ -18,7 +18,7 @@ may_publish = true
 [[models]]
 name = "ihp-psp103-nqs-osdi"
 spdx = "LicenseRef-Si2-CMC-PSP103"
-source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/psp103/psp103_nqs.va compiled via OpenVAF-Reloaded v24.0.3mob (GPL-3.0)"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/psp103/psp103_nqs.va compiled via OpenVAF-Reloaded v24.0.2mob (GPL-3.0)"
 may_run = true
 may_redistribute = true
 may_publish = true
@@ -26,7 +26,7 @@ may_publish = true
 [[models]]
 name = "ihp-r3-cmc-osdi"
 spdx = "ECL-2.0 AND Apache-2.0"
-source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/r3_cmc compiled via OpenVAF-Reloaded v24.0.3mob (GPL-3.0)"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/r3_cmc compiled via OpenVAF-Reloaded v24.0.2mob (GPL-3.0)"
 may_run = true
 may_redistribute = true
 may_publish = true
@@ -35,7 +35,7 @@ notes = "Original Si2 CMC R3_CMC under ECL-2.0 with IHP Open PDK Authors Apache-
 [[models]]
 name = "ihp-vbic-1p3-osdi"
 spdx = "ECL-2.0"
-source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/vbic_1p3 compiled via OpenVAF-Reloaded v24.0.3mob (GPL-3.0)"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/vbic_1p3 compiled via OpenVAF-Reloaded v24.0.2mob (GPL-3.0)"
 may_run = true
 may_redistribute = true
 may_publish = true
@@ -43,7 +43,7 @@ may_publish = true
 [[models]]
 name = "ihp-mosvar-osdi"
 spdx = "LicenseRef-Si2-ASU-MOSVAR-1.3"
-source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/mosvar/mosvar.va compiled via OpenVAF-Reloaded v24.0.3mob (GPL-3.0)"
+source = "IHP-GmbH/IHP-Open-PDK@e73adb40 ihp-sg13g2/libs.tech/verilog-a/mosvar/mosvar.va compiled via OpenVAF-Reloaded v24.0.2mob (GPL-3.0)"
 may_run = true
 may_redistribute = true
 may_publish = true
