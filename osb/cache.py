@@ -21,6 +21,7 @@ import hmac
 import json
 import os
 import platform
+import posixpath
 import re
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ import tarfile
 import time
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
 from .build import build_engine_image, compute_engine_build_id
@@ -45,7 +46,12 @@ VALID_CACHE_MODES = frozenset({"off", "local", "s3-read", "s3-rw"})
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _SHA256_REF_RE = re.compile(r"^sha256:([0-9a-f]{64})$")
 _LEGACY_CFG_RE = re.compile(r"^([0-9a-f]{64})\.json$")
+_LEGACY_LAYER_JSON_RE = re.compile(r"^[0-9a-f]{64}/json$")
 _OCI_CFG_RE = re.compile(r"^blobs/sha256/([0-9a-f]{64})$")
+_LAYER_LINK_NAME_RE = re.compile(r"^[0-9a-f]{64}/layer\.tar$")
+_LAYER_SYMLINK_TARGET_RE = re.compile(r"^\.\./([0-9a-f]{64}\.tar|blobs/sha256/[0-9a-f]{64})$")
+_LAYER_HARDLINK_TARGET_RE = re.compile(r"^([0-9a-f]{64}/layer\.tar|[0-9a-f]{64}\.tar)$")
+_ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 _FORBIDDEN_OCI_ANNOTATIONS = frozenset({
     "org.opencontainers.image.ref.name",
     "io.containerd.image.name",
@@ -136,9 +142,62 @@ def _extract_config_digest(config_path: str) -> str:
     return f"sha256:{m.group(1)}"
 
 
+_METADATA_TAR_PATHS = frozenset({
+    "manifest.json",
+    "index.json",
+    "oci-layout",
+    "repositories",
+})
+
+
 def _is_forbidden_oci_annotation(key: str) -> bool:
     kl = key.strip().lower()
     return kl in _FORBIDDEN_OCI_ANNOTATIONS or kl.endswith(".name") or kl.endswith(".ref.name")
+
+
+def _is_metadata_tar_path(clean_path: str) -> bool:
+    return (
+        clean_path in _METADATA_TAR_PATHS
+        or clean_path.startswith("blobs/")
+        or bool(_LEGACY_CFG_RE.fullmatch(clean_path))
+        or bool(_LEGACY_LAYER_JSON_RE.fullmatch(clean_path))
+    )
+
+
+def _is_zstd_archive(archive_path: Path) -> bool:
+    if str(archive_path).endswith(".zst"):
+        return True
+    try:
+        with archive_path.open("rb") as fh:
+            return fh.read(4) == _ZSTD_MAGIC
+    except OSError:
+        return False
+
+
+def _normalize_safe_tar_path(
+    raw: str,
+    *,
+    allow_dot: bool = False,
+    label: str = "archive member path",
+) -> str:
+    require(
+        bool(raw)
+        and not raw.startswith("/")
+        and "\\" not in raw
+        and "\x00" not in raw
+        and ".." not in PurePosixPath(raw).parts,
+        f"unsafe {label}: {raw!r}",
+    )
+    norm = posixpath.normpath(raw)
+    if allow_dot and norm == ".":
+        return norm
+    require(
+        norm not in ("", ".", "..")
+        and not norm.startswith("/")
+        and not norm.startswith("../"),
+        f"unsafe {label}: {raw!r}",
+    )
+    return norm
 
 
 def inspect_and_validate_image_archive(
@@ -149,7 +208,13 @@ def inspect_and_validate_image_archive(
     """Fail-closed inspection of .tar.zst (or .tar) BEFORE docker/podman load.
 
     Enforces:
-    - Zero symlinks, hardlinks, absolute paths, or '..' traversal.
+    - Zero FIFOs/devices, absolute paths, or '..' traversal.
+    - Rejects arbitrary symlinks and hardlinks; permits ONLY the canonical Docker/Podman
+      layer-compat link layout (`<64hex>/layer.tar` -> `../<64hex>.tar` or
+      `../blobs/sha256/<64hex>` for symlinks, or in-archive non-metadata regular files
+      for hardlinks) whose resolved target exists as a regular file inside the archive.
+    - Rejects duplicate metadata paths (`manifest.json`, `index.json`, `oci-layout`,
+      `repositories`, `blobs/*`) and non-empty legacy `repositories` tag maps.
     - Valid manifest.json with exactly 1 image entry, empty RepoTags, and legacy/OCI Config digest.
     - If index.json (OCI layout, preferred by containerd) is present: exactly 1 manifest descriptor,
       zero tag/name annotations, and OCI manifest config.digest == manifest.json Config digest.
@@ -161,27 +226,112 @@ def inspect_and_validate_image_archive(
     proc: subprocess.Popen[bytes] | None = None
     manifest_bytes: bytes | None = None
     index_bytes: bytes | None = None
+    repositories_bytes: bytes | None = None
     oci_blobs: dict[str, bytes] = {}
     member_count = 0
+    layer_link_count = 0
 
     def _scan_tar(tf: tarfile.TarFile) -> None:
-        nonlocal manifest_bytes, index_bytes, member_count
+        nonlocal manifest_bytes, index_bytes, repositories_bytes, member_count, layer_link_count
+        regular_files: set[str] = set()
+        dir_paths: set[str] = set()
+        link_sources: set[str] = set()
+        layer_symlinks: list[tuple[str, str]] = []
+
         for member in tf:
             member_count += 1
             raw_name = member.name
-            require(
-                not raw_name.startswith("/")
-                and "\\" not in raw_name
-                and ".." not in Path(raw_name).parts,
-                f"unsafe archive member path: {raw_name!r}",
+            if not member.isdir():
+                require(
+                    not raw_name.endswith("/"),
+                    f"non-directory archive member has trailing slash: {raw_name!r}",
+                )
+            clean = _normalize_safe_tar_path(
+                raw_name,
+                allow_dot=member.isdir(),
+                label="archive member path",
             )
+            if member.isdir():
+                if clean != ".":
+                    require(
+                        clean not in regular_files and clean not in link_sources,
+                        f"directory collides with existing file/link path: {raw_name!r}",
+                    )
+                    dir_paths.add(clean)
+                continue
             require(
-                not member.issym() and not member.islnk() and (member.isfile() or member.isdir()),
+                clean not in dir_paths,
+                f"archive member collides with directory path: {raw_name!r}",
+            )
+            if member.issym():
+                # Only allow canonical Docker/Podman `<64hex>/layer.tar` -> `../<64hex>.tar`
+                # or `../blobs/sha256/<64hex>` symlinks pointing to a regular blob inside the archive.
+                require(
+                    bool(_LAYER_LINK_NAME_RE.fullmatch(clean)),
+                    f"disallowed archive member type (link/device) for {raw_name!r}",
+                )
+                sym_m = _LAYER_SYMLINK_TARGET_RE.fullmatch(member.linkname or "")
+                require(
+                    sym_m is not None,
+                    f"unsafe layer symlink target in archive: {raw_name!r} -> {member.linkname!r}",
+                )
+                resolved = sym_m.group(1)
+                require(
+                    clean not in regular_files and clean not in link_sources,
+                    f"duplicate archive path for link: {raw_name!r}",
+                )
+                link_sources.add(clean)
+                layer_symlinks.append((clean, resolved))
+                layer_link_count += 1
+                continue
+            if member.islnk():
+                require(
+                    not _is_metadata_tar_path(clean),
+                    f"hardlink not permitted on metadata path: {raw_name!r}",
+                )
+                require(
+                    bool(_LAYER_LINK_NAME_RE.fullmatch(clean)),
+                    f"disallowed hardlink path in archive: {raw_name!r}",
+                )
+                target = _normalize_safe_tar_path(
+                    member.linkname,
+                    allow_dot=False,
+                    label="archive hardlink target",
+                )
+                require(
+                    not _is_metadata_tar_path(target),
+                    f"hardlink target not permitted on metadata path: {member.linkname!r}",
+                )
+                require(
+                    bool(_LAYER_HARDLINK_TARGET_RE.fullmatch(target)),
+                    f"disallowed hardlink target path in archive: {member.linkname!r}",
+                )
+                require(target != clean, f"self-referential hardlink in archive: {raw_name!r}")
+                require(
+                    clean not in regular_files and clean not in link_sources,
+                    f"duplicate archive path for hardlink: {raw_name!r}",
+                )
+                # POSIX tar requires hardlink target to already exist as an earlier regular file.
+                require(
+                    target in regular_files,
+                    f"dangling or forward hardlink target in archive: {clean!r} -> {target!r}",
+                )
+                link_sources.add(clean)
+                layer_link_count += 1
+                continue
+            require(
+                member.isfile(),
                 f"disallowed archive member type (link/device) for {raw_name!r}",
             )
-            if not member.isfile():
-                continue
-            clean = raw_name.lstrip("./")
+            require(
+                clean not in link_sources,
+                f"duplicate archive path shadowing link: {raw_name!r}",
+            )
+            require(
+                clean not in regular_files,
+                f"duplicate archive member path: {raw_name!r}",
+            )
+            regular_files.add(clean)
             if clean == "manifest.json":
                 fh = tf.extractfile(member)
                 require(fh is not None, "failed reading manifest.json from archive")
@@ -190,27 +340,64 @@ def inspect_and_validate_image_archive(
                 fh = tf.extractfile(member)
                 require(fh is not None, "failed reading index.json from archive")
                 index_bytes = fh.read()
+            elif clean == "repositories":
+                fh = tf.extractfile(member)
+                require(fh is not None, "failed reading repositories from archive")
+                repositories_bytes = fh.read()
             elif clean.startswith("blobs/sha256/") and member.size <= 4 * 1024 * 1024:
                 fh = tf.extractfile(member)
                 if fh is not None:
                     oci_blobs[clean] = fh.read()
 
-    if str(archive_path).endswith(".zst"):
-        proc = subprocess.Popen(["zstd", "-dc", "--", str(archive_path)], stdout=subprocess.PIPE)
+        for src, dst in layer_symlinks:
+            require(
+                dst in regular_files,
+                f"dangling or non-regular link target in archive: {src!r} -> {dst!r}",
+            )
+
+    if _is_zstd_archive(archive_path):
+        proc = subprocess.Popen(
+            ["zstd", "-dc", "--", str(archive_path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
         assert proc.stdout is not None
+        scan_failed = False
+        rc = -1
         try:
             with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
                 _scan_tar(tf)
             while proc.stdout.read(1 << 20):
                 pass
+        except BaseException:
+            scan_failed = True
+            raise
         finally:
-            rc = proc.wait()
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+            if scan_failed and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            else:
+                rc = proc.wait()
         require(rc == 0, f"zstd decompression failed (rc={rc}) for {archive_path}")
     else:
         with tarfile.open(archive_path, mode="r:*") as tf:
             _scan_tar(tf)
 
     require(manifest_bytes is not None, "image archive missing manifest.json")
+    if repositories_bytes is not None:
+        repos_data = strict_json_loads(repositories_bytes.decode("utf-8"))
+        require(
+            isinstance(repos_data, dict) and repos_data == {},
+            f"tagless archive required; found non-empty legacy repositories={repos_data!r}",
+        )
     manifest_data = strict_json_loads(manifest_bytes.decode("utf-8"))
     require(isinstance(manifest_data, list) and len(manifest_data) == 1,
             f"image archive must contain exactly 1 image entry in manifest.json, got {type(manifest_data).__name__} len={len(manifest_data) if isinstance(manifest_data, list) else 'n/a'}")
@@ -255,6 +442,7 @@ def inspect_and_validate_image_archive(
         "config_digest": cfg_digest,
         "has_oci_index": has_oci_index,
         "member_count": member_count,
+        "layer_link_count": layer_link_count,
     }
 
 
@@ -426,7 +614,7 @@ def save_image_archive(
     require(free_b >= min_free_bytes,
             f"insufficient free disk space for image archive export: {free_b} < {min_free_bytes}")
 
-    tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+    tmp_path = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp.zst")
     try:
         p_save = subprocess.Popen([runtime, "save", norm_id], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert p_save.stdout is not None

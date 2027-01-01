@@ -101,6 +101,28 @@ def main(argv: list[str] | None = None) -> int:
     p_cv.add_argument("archive", type=Path)
     p_cv.add_argument("--expected-image-id", default=None)
 
+    p_v4a = sub.add_parser("v04-audit", help="osb/4 Zero-All simulator-blind static SPICE & PDK graph audit")
+    p_v4a.add_argument("--deck", type=Path, required=True)
+    p_v4a.add_argument("--pdk", default="sky130")
+    p_v4a.add_argument("--top-subckt", default=None)
+    p_v4a.add_argument("--probe", action="append", default=[])
+    p_v4a.add_argument("--declared-high-z", action="store_true")
+    p_v4a.add_argument("--deck-id", default=None)
+    p_v4a.add_argument("--out-json", type=Path, default=None)
+
+    p_v4p = sub.add_parser("v04-plan", help="osb/4 Per-Deck Multi-Engine Interleaved AWS VM plan")
+    p_v4p.add_argument("--campaign-id", required=True)
+    p_v4p.add_argument("--suite-id", required=True)
+    p_v4p.add_argument("--track", choices=("core", "large"), required=True)
+    p_v4p.add_argument("--decks", required=True, help="Comma-separated deck IDs")
+    p_v4p.add_argument("--engines", required=True, help="Comma-separated engine IDs")
+    p_v4p.add_argument("--out-json", type=Path, default=None)
+
+    p_v4r = sub.add_parser("v04-replay", help="osb/4 deterministic replay & raw-bytes published verification")
+    p_v4r.add_argument("--inputs", type=Path, required=True)
+    p_v4r.add_argument("--lineage", type=Path, default=Path(__file__).resolve().parent.parent / "LINEAGE.toml")
+    p_v4r.add_argument("--published-dir", type=Path, default=None)
+
     args = p.parse_args(argv)
 
     if args.cmd == "admit":
@@ -230,6 +252,56 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(info, indent=2, sort_keys=True))
             return 0
+
+    if args.cmd == "v04-audit":
+        from .static_audit import audit_spice_deck
+        res = audit_spice_deck(
+            args.deck,
+            pdk=args.pdk,
+            top_subckt=args.top_subckt,
+            probe_nodes=args.probe or None,
+            declared_high_z=args.declared_high_z,
+            deck_id=args.deck_id,
+        )
+        txt = json.dumps(res, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        if args.out_json:
+            args.out_json.parent.mkdir(parents=True, exist_ok=True)
+            args.out_json.write_bytes(txt.encode("utf-8"))
+        else:
+            sys.stdout.write(txt)
+        return 0
+
+    if args.cmd == "v04-plan":
+        from .aws_run_v04 import plan_osb4_vm_jobs
+        decks = [x.strip() for x in args.decks.split(",") if x.strip()]
+        engines = [x.strip() for x in args.engines.split(",") if x.strip()]
+        plan = plan_osb4_vm_jobs(
+            campaign_id=args.campaign_id,
+            suite_id=args.suite_id,
+            track=args.track,
+            deck_ids=decks,
+            engines=engines,
+        )
+        txt = json.dumps(plan, indent=2, sort_keys=True, allow_nan=False) + "\n"
+        if args.out_json:
+            args.out_json.parent.mkdir(parents=True, exist_ok=True)
+            args.out_json.write_bytes(txt.encode("utf-8"))
+        else:
+            sys.stdout.write(txt)
+        return 0
+
+    if args.cmd == "v04-replay":
+        from .v04_replay import replay_osb4_from_files
+        res = replay_osb4_from_files(
+            args.inputs,
+            lineage_path=args.lineage,
+            published_dir=args.published_dir,
+        )
+        if args.published_dir:
+            print(f"OSB4_REPLAY_OK: byte-identical match ({res['n_decks']} decks, sha={res['report_sha256'][:12]})")
+        else:
+            sys.stdout.write(res["summary_md"])
+        return 0
 
     return 1
 

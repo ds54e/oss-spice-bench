@@ -24,6 +24,8 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+import re
+import shlex
 from typing import Any
 
 from .aws_campaign import (
@@ -384,3 +386,145 @@ def build_osb4_ec2_launch_args(
         campaign_id=campaign_id,
         volume_size_gb=volume_size_gb,
     )
+
+
+ALLOWED_PHASE_ROLES = frozenset({
+    "ALL_PHASES_INTERLEAVED",
+    "PHASE_A_REFERENCE",
+    "PHASE_A2_SELFCONV",
+    "PHASE_B_DEFAULT",
+    "PHASE_C_TIMED_EXCLUSIVE",
+})
+_SAFE_ENGINE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+_SAFE_REPO_URL_PREFIXES = ("https://", "http://", "ssh://", "git@")
+
+
+def build_osb4_guest_script(
+    *,
+    campaign_id: str,
+    suite_id: str,
+    vm_id: str,
+    track: str,
+    phase_role: str,
+    engines: list[str],
+    decks: list[str],
+    git_ref: str,
+    expected_commit: str,
+    cache_mode: str = "s3-rw",
+    s3_cache_bucket: str | None = None,
+    repo_url: str = "https://github.com/ds54e/oss-spice-bench",
+) -> str:
+    """Emit hardened Ubuntu 24.04 m8a.2xlarge guest bootstrap script for an osb/4 interleaved VM.
+
+    - Strictly refuses frozen v0.3 suites.
+    - Uses the exact unified `ALLOWED_PHASE_ROLES` emitted by `plan_osb4_vm_jobs()`.
+    - Enforces `SwapTotal == 0`, mounts `6 GiB` tmpfs scratch, initializes `/var/lock/osb-image-cache-docker`
+      shared daemon lock directory, installs AWS CLI v2 when `s3-rw`/`s3-read` cache mode is active,
+      pins exact 40-char Git commit, builds static `osb-exec` + `-march=native` `calib` probes, and
+      emits deterministic `osb/cache.py` keys for all engines on ONE identical VM boot.
+    """
+    assert_osb4_suite_allowed(suite_id)
+    require(bool(campaign_id.strip()), "campaign_id must be non-empty")
+    require(bool(vm_id.strip()), "vm_id must be non-empty")
+    clean_ref = git_ref.strip()
+    require(bool(clean_ref) and not clean_ref.startswith("-"), f"unsafe git_ref: {git_ref!r}")
+    clean_url = repo_url.strip()
+    require(
+        clean_url.startswith(_SAFE_REPO_URL_PREFIXES) and not clean_url.startswith("-"),
+        f"unsafe repo_url: {repo_url!r}",
+    )
+    t = track.strip().lower()
+    require(t in ALLOWED_TRACKS, f"unknown track {track!r}")
+    require(phase_role in ALLOWED_PHASE_ROLES, f"unknown phase_role {phase_role!r}")
+    require(cache_mode in ("local", "s3-read", "s3-rw"), f"unsupported osb/4 cache_mode: {cache_mode!r}")
+    if cache_mode in ("s3-read", "s3-rw"):
+        require(bool(s3_cache_bucket and s3_cache_bucket.strip()),
+                f"cache_mode={cache_mode!r} requires non-empty s3_cache_bucket")
+    require(all(bool(e.strip()) for e in engines), "engines must not contain empty strings")
+    clean_engines = sorted(set(e.strip() for e in engines))
+    for eng in clean_engines:
+        require(bool(_SAFE_ENGINE_ID_RE.fullmatch(eng)), f"unsafe engine_id: {eng!r}")
+    require(1 <= len(clean_engines) <= MAX_ENGINES_PER_VM, f"invalid engines count: {len(clean_engines)}")
+    require(len(decks) > 0 and all(bool(d.strip()) for d in decks), "decks must be non-empty strings")
+    clean_decks = [d.strip() for d in decks]
+    require(len(set(clean_decks)) == len(clean_decks), "decks must not contain duplicates")
+    commit_lower = expected_commit.strip().lower()
+    require(len(commit_lower) == 40 and all(c in "0123456789abcdef" for c in commit_lower),
+            f"expected_commit must be 40-char hex SHA, got {expected_commit!r}")
+
+    q = shlex.quote
+    eng_list = " ".join(q(e) for e in clean_engines)
+    deck_list = " ".join(q(d) for d in clean_decks)
+    use_s3 = cache_mode in ("s3-read", "s3-rw")
+    s3_export = (
+        f"export OSB_CACHE_S3_BUCKET={q(s3_cache_bucket.strip())}"
+        if use_s3 and s3_cache_bucket
+        else "unset OSB_CACHE_S3_BUCKET"
+    )
+    aws_install_lines = (
+        [
+            "if ! command -v aws >/dev/null 2>&1; then",
+            "  (",
+            '    ARCH=$(uname -m)',
+            '    AWS_TMPDIR=$(mktemp -d /tmp/osb4_awscli.XXXXXX)',
+            '    trap \'rm -rf "${AWS_TMPDIR:?}"\' EXIT',
+            '    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${ARCH}.zip" -o "${AWS_TMPDIR}/awscliv2.zip"',
+            '    unzip -q "${AWS_TMPDIR}/awscliv2.zip" -d "${AWS_TMPDIR}"',
+            '    sudo "${AWS_TMPDIR}/aws/install" --update',
+            "  )",
+            "fi",
+            'command -v aws >/dev/null 2>&1 || { echo "aws cli required for s3 cache"; exit 1; }',
+        ]
+        if use_s3
+        else []
+    )
+
+    return "\n".join([
+        "#!/usr/bin/env bash",
+        "set -Eeuo pipefail",
+        f"export OSB_SCHEMA={q(OSB4_RUNNER_SCHEMA)}",
+        f"export OSB_CAMPAIGN_ID={q(campaign_id)}",
+        f"export OSB_SUITE_ID={q(suite_id)}",
+        f"export OSB_VM_ID={q(vm_id)}",
+        f"export OSB_TRACK={q(t)}",
+        f"export OSB_PHASE_ROLE={q(phase_role)}",
+        f"export OSB_CACHE_MODE={q(cache_mode)}",
+        s3_export,
+        "",
+        "# 1. Enforce SwapTotal == 0 (fail-closed anti-swap guard)",
+        "sudo swapoff -a || true",
+        "grep -qE '^SwapTotal:[[:space:]]+0 kB$' /proc/meminfo",
+        "",
+        "# 2. Mount 6 GiB tmpfs scratch, Docker shared cache lock dir, and base tools",
+        "sudo mkdir -p /work/inputs /work/out /work/tmpfs /var/lock/osb-image-cache-docker/leases",
+        "sudo mount -t tmpfs -o size=6G,mode=1777 tmpfs /work/tmpfs",
+        "sudo chmod 1777 /var/lock/osb-image-cache-docker /var/lock/osb-image-cache-docker/leases",
+        "sudo chown -R ubuntu:ubuntu /work",
+        "sudo apt-get update -qq",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git docker.io gcc-14 python3 zstd ca-certificates curl unzip",
+        "sudo systemctl enable --now docker",
+        *aws_install_lines,
+        "",
+        "# 3. Clone into fresh directory & verify exact 40-char pinned commit",
+        'test ! -e /home/ubuntu/repo || { echo "REPO_DIR_ALREADY_EXISTS: /home/ubuntu/repo"; exit 1; }',
+        f"git clone --no-checkout -- {q(clean_url)} /home/ubuntu/repo",
+        "cd /home/ubuntu/repo",
+        f"git fetch --depth=1 origin -- {q(clean_ref)}",
+        "git checkout -q FETCH_HEAD",
+        f'ACTUAL_SHA=$(git rev-parse HEAD); test "${{ACTUAL_SHA}}" = {q(commit_lower)} || {{ echo "GIT_PIN_MISMATCH: ${{ACTUAL_SHA}}"; exit 1; }}',
+        "",
+        "# 4. Compile static host osb-exec wrapper & full-DRAM calib probe",
+        "gcc-14 -O2 -static -Wall -Wextra -Werror osb_exec.c -o /tmp/osb-exec",
+        "sudo install -m 0755 /tmp/osb-exec /usr/local/bin/osb-exec",
+        "gcc-14 -O3 -g0 -march=native calib.c -o /tmp/calib -lm",
+        "sudo install -m 0755 /tmp/calib /usr/local/bin/calib",
+        "",
+        "# 5. Emit deterministic cache keys for all engines in this interleaved VM",
+        f"ENGINES=({eng_list})",
+        f"DECKS=({deck_list})",
+        'for eng in "${ENGINES[@]}"; do',
+        '  PYTHONPATH=/home/ubuntu/repo python3 -m osb cache key --adapter-dir "simulators/${eng}" --environment-id "m8a-ubuntu2404-osb4"',
+        "done",
+        'echo "OSB4_GUEST_BOOTSTRAP_READY vm_id=${OSB_VM_ID} decks=${#DECKS[@]} engines=${#ENGINES[@]}"',
+        "",
+    ])
