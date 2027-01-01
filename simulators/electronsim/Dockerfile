@@ -16,7 +16,7 @@ ARG RUST_VERSION=1.101.0
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile minimal
 
-ARG ELECTRONSIM_COMMIT=87df90f889358084af9b02b61ed49f69e964e584
+ARG ELECTRONSIM_COMMIT=de37b344b82c72a8ab520faaf63fbd24d09693d3
 WORKDIR /src
 RUN git init -q electronsim && git -C electronsim fetch --depth=1 https://github.com/su3co/electronsim.git "${ELECTRONSIM_COMMIT}" \
     && git -C electronsim checkout -q FETCH_HEAD \
