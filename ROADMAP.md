@@ -118,8 +118,15 @@ Canonical 6-engine SKY130 campaign on AWS `c8a.2xlarge` (`ngspice-47`, `Sumac v0
 - **Wave 2 (Independent `SKY130 Large & Specialty v1`)**: `manifest_large_sky130_v03.json` (`openram-1k-sram` 120 ns rescue [`start_s=20ns`, `MACRO_SCHEMATIC`, `109,850` MOS] + `sky130_ook_23k_rc` [`REAL_RC_PEX`, `23.4k` nodes], Table L + Table S).
 - **Parallel non-blocking spikes**: `Xyce admsXml` vs unmodified `IHP` `psp103.va`, `Ohmic .hdl` on IHP, Phase 0/1 admission on our 3 `KNOWN` + 8 Snowball IHP real-PEX candidates.
 
-### v0.4 — IHP SG13G2 PDK (`PSP103` + `VBIC`/`r3_cmc`, OSDI 0.4) & IHP Large/RF
-- **IHP `Core`**: `6–8` org-disjoint pre-vetted real-PEX IHP decks (per-PDK roster: `ngspice`, `Zams`, `ElectronSim`, `Ohmic`, plus `Xyce` only if `admsXml` spike passes). Ships cleanly as `Experimental` if per-contestant self-excluded graduation criteria (`>= 2` `DUAL_INDEPENDENT_BACKEND` OR `>= 3` `DUAL_SHARED_OSDI` across `>= 4` org-disjoint real-PEX decks) are not yet met.
+### v0.4 — IHP SG13G2 PDK (`PSP103` + `VBIC`/`r3_cmc`, OSDI 0.4), Pre-Registered Admission/Metric Upgrades & IHP Large/RF
+- **Pre-Registered Adapter & Scoring Upgrades (4/4 consensus, locked BEFORE `v0.4` Phase 1 — zero retroactive `v0.3` mutation)**:
+  - **Lexical `$` inline-comment normalization (`simulators/xyce/run`)**: Translate Magic `$ **FLOATING` inline comments to `;` across all included files with automated post-parse electrical-equivalence verification, maintaining strict `0.0 S` global shunt (zero `gmin` netlist injection; floating-node convergence remains an honest measured benchmark capability).
+  - **Universal `analog` Continuous Time-Weighted Triple Gate (pre-registration proposal — unvalidated pending held-out deck, synthetic-spike, and timestep-convergence validation; no specific circuit rescue guaranteed)**:
+    1. Time-weighted RMSE (`<= R`, oracle `<= 0.20 R`),
+    2. Piecewise-linear continuous-time `P99.9` abs error (`<= P`, oracle `<= 0.20 P`),
+    3. Decoupled unconditional max abs error ceiling (proposed oracle bound `min(15 mV, max(2 mV, 0.005 * S))` for swing `S`, catching `20 mV` short spikes across all swings without rejecting single-instant switched-capacitor transition edges).
+  - **Independent `serdes-rx-5g` investigation & optional pre-registered unranked Diagnostic Track**: Separate digital clock (`v(wclk)`) from analog CTLE scoring, investigate the observed `ngspice-47` vs `Xyce` divergence neutrally, and optionally pre-register an unranked compatibility table (`EXIT_0_PLOT` / `CONVERGENCE_FAIL` / `PARSE_ERROR` / `TIMEOUT`, zero PASS/speed ranks) under a separate budget.
+- **IHP `Core`**: `6–8` org-disjoint pre-vetted real-PEX IHP decks (per-PDK roster: `ngspice`, `Zams`, `ElectronSim`, `Ohmic` [with explicit `.hdl` OSDI loading verified in `v0.3` spike], plus `Xyce` only if `admsXml` spike passes). Ships cleanly as `Experimental` if per-contestant self-excluded graduation criteria (`>= 2` `DUAL_INDEPENDENT_BACKEND` OR `>= 3` `DUAL_SHARED_OSDI` across `>= 4` org-disjoint real-PEX decks) are not yet met.
 - **Independent IHP `Large & Specialty`**: `manifest_large_ihp_v04.json` (`IHP sg13g2_sram 256x32` [`LARGE_SCALE`, `59,106` MOS] + `Arcadia-1/oa-gnss-lna` [`SPECIALTY_PHYSICS`, 7 SiGe HBTs + RC-PEX, Table L only]).
 
 ### v0.5 — Multi-Analysis Track (`.op` Hard Nonlinear DC + `.ac` + `.noise`) + Hardening

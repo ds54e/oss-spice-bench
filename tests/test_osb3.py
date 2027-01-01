@@ -227,15 +227,24 @@ class TestOSB3Core(unittest.TestCase):
             c1 = _cand("d-ok", "ANALOG_POWER", "o1", "l1", sha_digit="1", include_phase1=False)
             c2 = _cand("d-rej", "RF_BICMOS_PLL", "o2", "l2", sha_digit="2", static_rejected=True)
             lp.write_text("\n".join(json.dumps(x) for x in (c1, c2)) + "\n")
-            p1.write_text(json.dumps({
-                "id": "d-ok",
-                "deck_sha256": "1" * 64,
-                "oracles": {
-                    "ngspice-47": {"status": "SELF_CONVERGED"},
-                    "ohmic": {"status": "SELF_CONVERGED"},
-                },
-                "pairwise_max_q": {"ngspice-47|ohmic": 0.05},
-            }) + "\n")
+            p1.write_text(
+                json.dumps({
+                    "id": "d-ok",
+                    "deck_sha256": "1" * 64,
+                    "status": "EVALUATED",
+                    "oracles": {
+                        "ngspice-47": {"status": "SELF_CONVERGED", "self_q": 0.05},
+                        "ohmic": {"status": "SELF_CONVERGED", "self_q": 0.06},
+                    },
+                    "pairwise_max_q": {"ngspice-47|ohmic": 0.05},
+                }) + "\n" + json.dumps({
+                    "id": "d-rej",
+                    "deck_sha256": "2" * 64,
+                    "status": "STATIC_REJECTED",
+                    "oracles": {},
+                    "pairwise_max_q": {},
+                }) + "\n"
+            )
 
             merged = load_ledger_with_phase1(lp, p1, reg)
             self.assertEqual(merged[0]["phase1"]["oracles"]["ohmic"]["backend"], "bsim4_ohmic")
@@ -243,20 +252,66 @@ class TestOSB3Core(unittest.TestCase):
             self.assertEqual(sel["admitted_ids"], ["d-ok"])
             self.assertEqual(sel["dispositions"]["d-rej"]["status"], "STATIC_REJECTED")
 
+            # Omitting 2nd oracle from registry MUST fail closed!
+            p1.write_text(
+                json.dumps({
+                    "id": "d-ok", "deck_sha256": "1" * 64, "status": "EVALUATED",
+                    "oracles": {"ngspice-47": {"status": "SELF_CONVERGED", "self_q": 0.05}},
+                    "pairwise_max_q": {},
+                }) + "\n" + json.dumps({
+                    "id": "d-rej", "deck_sha256": "2" * 64, "status": "STATIC_REJECTED",
+                    "oracles": {}, "pairwise_max_q": {},
+                }) + "\n"
+            )
+            with self.assertRaisesRegex(ValueError, "oracle set"):
+                load_ledger_with_phase1(lp, p1, reg)
+
+            # Self-declared SELF_CONVERGED with self_q > 0.20 MUST fail closed!
+            p1.write_text(
+                json.dumps({
+                    "id": "d-ok", "deck_sha256": "1" * 64, "status": "EVALUATED",
+                    "oracles": {
+                        "ngspice-47": {"status": "SELF_CONVERGED", "self_q": 0.25},
+                        "ohmic": {"status": "SELF_CONVERGED", "self_q": 0.05},
+                    },
+                    "pairwise_max_q": {"ngspice-47|ohmic": 0.05},
+                }) + "\n" + json.dumps({
+                    "id": "d-rej", "deck_sha256": "2" * 64, "status": "STATIC_REJECTED",
+                    "oracles": {}, "pairwise_max_q": {},
+                }) + "\n"
+            )
+            with self.assertRaisesRegex(ValueError, "SELF_CONVERGED requires"):
+                load_ledger_with_phase1(lp, p1, reg)
+
             # SHA mismatch rejected
-            p1.write_text(json.dumps({
-                "id": "d-ok", "deck_sha256": "f" * 64,
-                "oracles": {"ngspice-47": {"status": "SELF_CONVERGED"}}, "pairwise_max_q": {},
-            }) + "\n")
+            p1.write_text(
+                json.dumps({
+                    "id": "d-ok", "deck_sha256": "f" * 64, "status": "EVALUATED",
+                    "oracles": {
+                        "ngspice-47": {"status": "SELF_CONVERGED", "self_q": 0.05},
+                        "ohmic": {"status": "SELF_CONVERGED", "self_q": 0.05},
+                    },
+                    "pairwise_max_q": {"ngspice-47|ohmic": 0.05},
+                }) + "\n" + json.dumps({
+                    "id": "d-rej", "deck_sha256": "2" * 64, "status": "STATIC_REJECTED",
+                    "oracles": {}, "pairwise_max_q": {},
+                }) + "\n"
+            )
             with self.assertRaisesRegex(ValueError, "deck_sha256 mismatch"):
                 load_ledger_with_phase1(lp, p1, reg)
 
             # Unregistered oracle rejected
-            p1.write_text(json.dumps({
-                "id": "d-ok", "deck_sha256": "1" * 64,
-                "oracles": {"neospice": {"status": "SELF_CONVERGED"}}, "pairwise_max_q": {},
-            }) + "\n")
-            with self.assertRaisesRegex(ValueError, "unregistered oracle"):
+            p1.write_text(
+                json.dumps({
+                    "id": "d-ok", "deck_sha256": "1" * 64, "status": "EVALUATED",
+                    "oracles": {"neospice": {"status": "SELF_CONVERGED", "self_q": 0.05}},
+                    "pairwise_max_q": {},
+                }) + "\n" + json.dumps({
+                    "id": "d-rej", "deck_sha256": "2" * 64, "status": "STATIC_REJECTED",
+                    "oracles": {}, "pairwise_max_q": {},
+                }) + "\n"
+            )
+            with self.assertRaisesRegex(ValueError, "oracle set"):
                 load_ledger_with_phase1(lp, p1, reg)
 
     def test_cross_vm_normalization_spread_and_replay_gate(self):
@@ -329,9 +384,15 @@ class TestOSB3Core(unittest.TestCase):
             ):
                 orig = (pub_dir / fname).read_text()
                 (pub_dir / fname).write_text(orig + "\n" if fname.endswith(".md") else '{"tampered":true}\n')
-                with self.assertRaisesRegex(ValueError, "osb replay mismatch"):
+                with self.assertRaisesRegex(ValueError, "osb replay byte mismatch"):
                     assert_replay_matches_published(rep, pub_dir)
                 (pub_dir / fname).write_text(orig)
+            # CRLF line ending mutation MUST also fail true raw-byte comparison!
+            orig_md = (pub_dir / "SUMMARY.md").read_bytes()
+            (pub_dir / "SUMMARY.md").write_bytes(orig_md.replace(b"\n", b"\r\n"))
+            with self.assertRaisesRegex(ValueError, "osb replay byte mismatch"):
+                assert_replay_matches_published(rep, pub_dir)
+            (pub_dir / "SUMMARY.md").write_bytes(orig_md)
 
             # Strict diff comparability gate suppresses speed ratios when environment_id changes
             b1 = {"meta": meta, "rows": [{"engine_id": "zams", "deck_id": "d-rf", "status": "PASS", "normalized_s": 50.0, "worst_q": 0.15}]}
@@ -382,11 +443,16 @@ class TestOSB3Core(unittest.TestCase):
             ledger_p = tdir / "candidate_ledger.jsonl"
             ledger_p.write_text(json.dumps(c1) + "\n")
             reg_p = tdir / "oracle_versions.toml"
-            reg_p.write_text('[oracles."ngspice-47"]\nbackend = "bsim4_ng"\n[oracles.ohmic]\nbackend = "bsim4_ohmic"\n')
+            reg_p.write_text('[oracles."ngspice-47"]\nmodel_backend = "bsim4_ng"\n[oracles.ohmic]\nmodel_backend = "bsim4_ohmic"\n')
+            from osb.schema import load_oracle_registry_with_raw
+            _, _, real_oid = load_oracle_registry_with_raw(reg_p)
             p1_p = tdir / "phase1_evidence.jsonl"
             p1_p.write_text(json.dumps({
-                "id": "d-rc", "deck_sha256": "1" * 64,
-                "oracles": {"ngspice-47": {"status": "SELF_CONVERGED"}, "ohmic": {"status": "SELF_CONVERGED"}},
+                "id": "d-rc", "deck_sha256": "1" * 64, "status": "EVALUATED",
+                "oracles": {
+                    "ngspice-47": {"status": "SELF_CONVERGED", "self_q": 0.03},
+                    "ohmic": {"status": "SELF_CONVERGED", "self_q": 0.04},
+                },
                 "pairwise_max_q": {"ngspice-47|ohmic": 0.04},
             }) + "\n")
 
@@ -394,8 +460,10 @@ class TestOSB3Core(unittest.TestCase):
                 "schema_version": OSB_SCHEMA_VERSION,
                 "protocol_id": OSB_PROTOCOL_ID,
                 "suite_id": "synth-v0.3",
-                "oracle_id": "e" * 64,
+                "oracle_id": real_oid,
                 "accredited_oracles": ["ngspice-47", "ohmic"],
+                "locked_candidate_count": 1,
+                "admitted_count": 1,
                 "decks": [{**c1, "agreeing_oracles": ["ngspice-47", "ohmic"]}],
             }
             mpath = tdir / "manifest.json"
@@ -418,7 +486,7 @@ class TestOSB3Core(unittest.TestCase):
             ref_meta_p = ref_dir / "ref_meta.json"
             ref_meta_p.write_text(canonical_json({
                 "schema_version": OSB_SCHEMA_VERSION, "protocol_id": OSB_PROTOCOL_ID,
-                "suite_id": "synth-v0.3", "oracle_id": "e" * 64,
+                "suite_id": "synth-v0.3", "oracle_id": real_oid,
                 "environment_id": "local-synth", "campaign_id": "synth-camp",
                 "provenance": {"ngspice-47": {"engine_build_id": "a" * 64}},
             }) + "\n")
@@ -448,7 +516,7 @@ class TestOSB3Core(unittest.TestCase):
                 )
                 meta = {
                     "schema_version": OSB_SCHEMA_VERSION, "protocol_id": OSB_PROTOCOL_ID,
-                    "suite_id": "synth-v0.3", "oracle_id": "e" * 64,
+                    "suite_id": "synth-v0.3", "oracle_id": real_oid,
                     "environment_id": "local-synth", "engine_build_id": "b" * 64,
                     "campaign_id": "synth-camp", "vm_id": f"vm-{eng}", "engine_id": eng,
                     "manifest_sha256": msha, "ref_state_sha256": ref_sha,
@@ -594,13 +662,91 @@ class TestOSB3Core(unittest.TestCase):
             self.assertEqual(len(prov["engine_build_id"]), 64)
             self.assertIsNotNone(prov["model_licenses_sha256"])
 
-        # Real Git Temporal Lock check against v0.3-ledger-lock tag!
+            # Real Git Temporal Lock check against v0.3-ledger-lock tag!
         ts_map, lock_ts = verify_git_temporal_lock(
             repo_root, expected, lock_ref="v0.3-ledger-lock",
             ledger_rel="suites/sky130-core-v0.3/candidate_ledger.jsonl",
             oracle_registry_rel="suites/sky130-core-v0.3/oracle_versions.toml",
         )
         validate_temporal_lock(ts_map, lock_ts)
+
+        # Real frozen oracle_versions.toml (uses model_backend) MUST load cleanly!
+        from osb.schema import assert_clean_public_text, load_oracle_registry_with_raw
+        norm, raw, oid = load_oracle_registry_with_raw(repo_root / "suites/sky130-core-v0.3/oracle_versions.toml")
+        self.assertEqual(sorted(norm.keys()), ["ngspice-47", "ohmic", "xyce"])
+        self.assertEqual(len(oid), 64)
+        self.assertEqual(norm["ohmic"]["backend"], "native_va_hdl")
+
+        # Privacy sanitizer: normal decimals PASS, internal hostnames/RFC1918/paths FAIL!
+        assert_clean_public_text("10.64% and 10.5 mV and 172.0 mV are fine")
+        for leak in ("dot-worker-08", "/home/admin/foo", "/tmp/v03_phase1", "10.0.1.5", "172.20.1.2", "192.168.1.1"):
+            with self.assertRaisesRegex(ValueError, "forbidden"):
+                assert_clean_public_text(f"log mentions {leak}")
+
+    def test_freeze_manifest_audit_and_prelaunch_reconstruction_gate(self):
+        from osb.audit import build_suite_manifest, render_admission_audit, verify_manifest_matches_locked_evidence
+        from osb.schema import load_oracle_registry_with_raw
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            c1 = _cand("d-ok", "ANALOG_POWER", "o1", "l1", sha_digit="1", include_phase1=False)
+            c2 = _cand("d-disp", "DATA_CONVERTER", "o2", "l2", sha_digit="2", include_phase1=False)
+            c3 = _cand("d-stat", "RF_BICMOS_PLL", "o3", "l3", sha_digit="3", static_rejected=True)
+            lp = tdir / "candidate_ledger.jsonl"
+            lp.write_text("\n".join(json.dumps(x) for x in (c1, c2, c3)) + "\n")
+            reg = tdir / "oracle_versions.toml"
+            reg.write_text(
+                'suite_id = "test-v0.3"\n'
+                '[oracles."ngspice-47"]\nmodel_backend = "bsim4_ng"\n'
+                '[oracles.ohmic]\nmodel_backend = "bsim4_ohmic"\n'
+            )
+            p1 = tdir / "phase1_evidence.jsonl"
+            p1.write_text("\n".join(json.dumps(x) for x in (
+                {
+                    "id": "d-ok", "deck_sha256": "1" * 64, "status": "EVALUATED",
+                    "oracles": {
+                        "ngspice-47": {"status": "SELF_CONVERGED", "self_q": 0.05, "wall_a_s": 10.0, "wall_b_s": 11.0},
+                        "ohmic": {"status": "SELF_CONVERGED", "self_q": 0.06, "wall_a_s": 8.0, "wall_b_s": 9.0},
+                    },
+                    "pairwise_max_q": {"ngspice-47|ohmic": 0.07},
+                },
+                {
+                    "id": "d-disp", "deck_sha256": "2" * 64, "status": "EVALUATED",
+                    "oracles": {
+                        "ngspice-47": {"status": "SELF_CONVERGED", "self_q": 0.15},
+                        "ohmic": {"status": "SELF_CONVERGED", "self_q": 0.14},
+                    },
+                    "pairwise_max_q": {"ngspice-47|ohmic": 0.29},
+                    "peak_detail": [{"pair": "ngspice-47 vs ohmic", "node": "v(out)", "t_peak_s": 1e-6, "rmse_pct": 6.1, "peak_pct": 29.0, "supply_pct": 4.2}],
+                },
+                {
+                    "id": "d-stat", "deck_sha256": "3" * 64, "status": "STATIC_REJECTED",
+                    "oracles": {}, "pairwise_max_q": {},
+                },
+            )) + "\n")
+
+            _, raw, _ = load_oracle_registry_with_raw(reg)
+            entries = load_ledger_with_phase1(lp, p1, reg)
+            sel = select_verified_core_decks(entries, n_target=2, min_full_suite=2)
+            m = build_suite_manifest(
+                entries, sel, raw, None,
+                suite_id="test-v0.3", lock_ref="v0.3-ledger-lock", lock_commit="a" * 40,
+            )
+            self.assertEqual(m["locked_candidate_count"], 3)
+            self.assertEqual(m["admitted_count"], 1)
+            self.assertEqual(m["decks"][0]["agreeing_oracles"], ["ngspice-47", "ohmic"])
+            verify_manifest_matches_locked_evidence(m, ledger_path=lp, phase1_path=p1, oracle_registry_path=reg, n_target=2, min_full_suite=2)
+
+            # Tampering manifest agreeing_oracles MUST be caught pre-launch!
+            m_bad = json.loads(json.dumps(m))
+            m_bad["decks"][0]["agreeing_oracles"] = ["ngspice-47"]
+            with self.assertRaisesRegex(ValueError, "agreeing_oracles mismatch"):
+                verify_manifest_matches_locked_evidence(m_bad, ledger_path=lp, phase1_path=p1, oracle_registry_path=reg, n_target=2, min_full_suite=2)
+
+            md = render_admission_audit(entries, sel, raw, lock_ref="v0.3-ledger-lock", lock_commit="a" * 40)
+            self.assertIn("Neutral Attribution", md)
+            self.assertIn("`d-disp`", md)
+            self.assertIn("`d-stat`", md)
+            self.assertIn("29.00%", md)
 
     def test_m8a_budget_guards_guest_script_and_mocked_aws_teardown(self):
         with tempfile.TemporaryDirectory() as tmp:

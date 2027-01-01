@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""osb/3 mandatory CI publication gate: deterministic 100% replay from public inputs + raw evidence."""
+"""osb/3 mandatory CI publication gate: deterministic byte-identical replay from public inputs + raw evidence."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
+from .audit import render_admission_audit
 from .report import render_4view_summary
 from .schema import (
     canonical_json,
     load_ledger_with_phase1,
+    load_oracle_registry_with_raw,
     require,
-    strict_json_loads,
     validate_adapter_config,
     validate_temporal_lock,
     validate_version_ids,
@@ -42,12 +43,21 @@ def replay_campaign(
     n_target: int = 8,
     min_full_suite: int = 6,
     anchor_engine: str = "ngspice-47",
+    audit_rel_path: str | None = None,
 ) -> dict[str, Any]:
     """Deterministically regenerate ALL Layer 2 & Layer 3 outputs solely from public inputs + raw logs."""
     validate_version_ids(meta)
     for cfg in adapters.values():
         validate_adapter_config(cfg)
     validate_temporal_lock(adapter_commit_ts, ledger_lock_ts)
+
+    oracle_raw = None
+    if oracle_registry_path is not None:
+        _, oracle_raw, recomputed_oid = load_oracle_registry_with_raw(oracle_registry_path)
+        require(
+            meta.get("oracle_id") == recomputed_oid,
+            f"meta oracle_id ({meta.get('oracle_id')}) != recomputed ({recomputed_oid})",
+        )
 
     ledger = load_ledger_with_phase1(ledger_path, phase1_path, oracle_registry_path)
     admission = select_verified_core_decks(ledger, n_target=n_target, min_full_suite=min_full_suite)
@@ -104,10 +114,6 @@ def replay_campaign(
     cov_rec, pass_rec, elig_rec, q_rec, short_rt = _tally_verdicts(raw_verdicts_rec)
     cov_def, _, _, _, _ = _tally_verdicts(raw_verdicts_default)
 
-    # Filter paired blocks strictly to:
-    #   1. admitted decks with independent anchor voters,
-    #   2. anchor actually PASSED on that deck (if anchor verdicts present),
-    #   3. complete ANCHORED_PAIR blocks (len >= 4) so normal contestant FAILs never crash replay!
     anchor_passed_decks = pass_rec.get(anchor_engine, set())
     valid_blocks = []
     for blk in raw_pair_blocks:
@@ -143,6 +149,7 @@ def replay_campaign(
     am = accuracy_margin_summary(q_rec)
     looo = leave_one_oracle_out_sensitivity(ledger, n_target=n_target)
 
+    eff_audit_rel = audit_rel_path if audit_rel_path is not None else meta.get("audit_rel_path")
     summary_md = render_4view_summary(
         meta=meta,
         admission=admission,
@@ -153,7 +160,19 @@ def replay_campaign(
         pairwise=pw,
         acc_margin=am,
         short_runtime_decks=short_rt,
+        ledger_entries=ledger,
+        audit_rel_path=eff_audit_rel,
     )
+
+    audit_md = None
+    if oracle_raw is not None:
+        audit_md = render_admission_audit(
+            ledger,
+            admission,
+            oracle_raw,
+            lock_ref=str(meta.get("lock_ref") or "v0.3-ledger-lock"),
+            lock_commit=str(meta.get("lock_commit") or "unknown"),
+        )
 
     return {
         "meta": meta,
@@ -166,6 +185,7 @@ def replay_campaign(
         "accuracy_margin": am,
         "looo_sensitivity": looo,
         "summary_md": summary_md,
+        "admission_audit_md": audit_md,
     }
 
 
@@ -184,22 +204,44 @@ def _published_json_artifacts(replayed: dict[str, Any]) -> list[tuple[str, Any]]
     ]
 
 
-def write_published_artifacts(replayed: dict[str, Any], published_dir: Path) -> None:
-    """Persist all 7 derived Layer-2/3 JSON artifacts + SUMMARY.md canonically."""
+def write_published_artifacts(
+    replayed: dict[str, Any],
+    published_dir: Path,
+    *,
+    audit_out_path: Path | None = None,
+) -> None:
+    """Persist all 7 derived Layer-2/3 JSON artifacts + SUMMARY.md (+ optional ADMISSION_AUDIT.md) byte-canonically."""
     published_dir.mkdir(parents=True, exist_ok=True)
     for fname, obj in _published_json_artifacts(replayed):
-        (published_dir / fname).write_text(canonical_json(obj) + "\n", encoding="utf-8")
-    (published_dir / "SUMMARY.md").write_text(replayed["summary_md"], encoding="utf-8")
+        (published_dir / fname).write_bytes((canonical_json(obj) + "\n").encode("utf-8"))
+    (published_dir / "SUMMARY.md").write_bytes(replayed["summary_md"].encode("utf-8"))
+    if replayed.get("admission_audit_md") is not None:
+        target = audit_out_path if audit_out_path is not None else (published_dir / "ADMISSION_AUDIT.md")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(replayed["admission_audit_md"].encode("utf-8"))
 
 
-def assert_replay_matches_published(replayed: dict[str, Any], published_dir: Path) -> None:
-    """Fail-closed CI gate asserting bit-identical match across ALL 7 derived JSONs + SUMMARY.md."""
+def assert_replay_matches_published(
+    replayed: dict[str, Any],
+    published_dir: Path,
+    *,
+    audit_path: Path | None = None,
+) -> None:
+    """Fail-closed CI gate asserting TRUE raw-byte identity across ALL 7 JSONs + SUMMARY.md + ADMISSION_AUDIT.md."""
     for fname, obj in _published_json_artifacts(replayed):
         p = published_dir / fname
         require(p.is_file(), f"missing published artifact: {fname}")
-        pub = strict_json_loads(p.read_text(encoding="utf-8"))
-        require(canonical_json(pub) == canonical_json(obj), f"osb replay mismatch in {fname}")
+        expected_bytes = (canonical_json(obj) + "\n").encode("utf-8")
+        require(p.read_bytes() == expected_bytes, f"osb replay byte mismatch in {fname}")
+
     md_p = published_dir / "SUMMARY.md"
     require(md_p.is_file(), "missing published artifact: SUMMARY.md")
-    pub_md = md_p.read_text(encoding="utf-8")
-    require(pub_md == replayed["summary_md"], "osb replay mismatch in SUMMARY.md")
+    require(md_p.read_bytes() == replayed["summary_md"].encode("utf-8"), "osb replay byte mismatch in SUMMARY.md")
+
+    if replayed.get("admission_audit_md") is not None:
+        ap = audit_path if audit_path is not None else (published_dir / "ADMISSION_AUDIT.md")
+        require(ap.is_file(), f"missing published audit artifact: {ap}")
+        require(
+            ap.read_bytes() == replayed["admission_audit_md"].encode("utf-8"),
+            f"osb replay byte mismatch in {ap.name}",
+        )

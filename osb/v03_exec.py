@@ -34,6 +34,7 @@ import verify_v02 as v2
 import v02_runner as v2r
 
 from . import ORACLE_AGREE_MAX_FRACTION, OSB_PROTOCOL_ID, OSB_SCHEMA_VERSION
+from .audit import validate_manifest_basic, verify_manifest_matches_locked_evidence
 from .build import build_engine_image
 from .run import run_pair_deck_block, write_pair_evidence
 from .schema import canonical_json, require, sha256_canonical, strict_json_loads
@@ -716,6 +717,17 @@ def main(argv: list[str] | None = None) -> int:
     args.enforce_swap_zero = not args.no_swap_check
 
     manifest = strict_json_loads(args.manifest.read_text(encoding="utf-8"))
+    validate_manifest_basic(manifest)
+    suite_dir = args.manifest.resolve().parent
+    lp, p1p, regp = (
+        suite_dir / "candidate_ledger.jsonl",
+        suite_dir / "phase1_evidence.jsonl",
+        suite_dir / "oracle_versions.toml",
+    )
+    if lp.is_file() and p1p.is_file() and regp.is_file():
+        verify_manifest_matches_locked_evidence(
+            manifest, ledger_path=lp, phase1_path=p1p, oracle_registry_path=regp,
+        )
     if args.mode == "ref":
         run_ref_mode(args, manifest, _REPO_ROOT)
     else:

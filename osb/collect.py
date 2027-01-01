@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import OSB_PROTOCOL_ID, OSB_SCHEMA_VERSION
+from .audit import verify_manifest_matches_locked_evidence
 from .replay import replay_campaign, write_published_artifacts
 from .run import build_abba_schedule
 from .schema import (
@@ -17,6 +18,7 @@ from .schema import (
     is_valid_nonneg_number,
     is_valid_pos_number,
     load_ledger_with_phase1,
+    load_oracle_registry_with_raw,
     require,
     sha256_canonical,
     strict_json_loads,
@@ -233,6 +235,14 @@ def _canary_passed(canary_obj: Any) -> bool:
     return bool(canary_obj)
 
 
+def _rel_if_inside(path: Path | None, repo_root: Path) -> str | None:
+    if path is None:
+        return None
+    rp = path.resolve()
+    rr = repo_root.resolve()
+    return str(rp.relative_to(rr)) if rp.is_relative_to(rr) else str(path)
+
+
 def collect_campaign(
     *,
     manifest_path: Path,
@@ -244,6 +254,8 @@ def collect_campaign(
     repo_root: Path,
     out_inputs_path: Path,
     published_dir: Path | None = None,
+    audit_rel_path: str | None = None,
+    audit_out_path: Path | None = None,
     expected_engines: list[str] | None = None,
     anchor_engine: str = ANCHOR_ENGINE,
     n_target: int = 8,
@@ -256,12 +268,20 @@ def collect_campaign(
     manifest = strict_json_loads(manifest_path.read_text(encoding="utf-8"))
     msha = sha256_canonical(manifest)
 
-    # 1. Verify Ref output + immutable ledger + Phase 1 admission + exact manifest deck recipe identity
+    # 1. Verify Ref output + immutable ledger + recomputed oracle_id + exact manifest deck recipe identity
     ref_meta = strict_json_loads((ref_dir / "ref_meta.json").read_text(encoding="utf-8"))
     campaign_id = ref_meta["campaign_id"]
     ref_done = _verify_ref_complete_done(ref_dir, msha, campaign_id)
     ref_sha = ref_done["ref_state_sha256"]
     anchor_def_blob = strict_json_loads((ref_dir / "anchor_default.json").read_text(encoding="utf-8"))
+
+    recomputed_oracle_id = manifest["oracle_id"]
+    if oracle_registry_path is not None:
+        _, _, recomputed_oracle_id = load_oracle_registry_with_raw(oracle_registry_path)
+        require(
+            manifest.get("oracle_id") == recomputed_oracle_id,
+            f"manifest oracle_id ({manifest.get('oracle_id')}) != recomputed ({recomputed_oracle_id})",
+        )
 
     ledger_entries = load_ledger_with_phase1(ledger_path, phase1_path, oracle_registry_path)
     admission = select_verified_core_decks(ledger_entries, n_target=n_target, min_full_suite=min_full_suite)
@@ -441,11 +461,17 @@ def collect_campaign(
         validate_adapter_config(cfg)
         adapters[eng] = cfg
 
+    lock_commit = manifest.get("lock_commit") or ""
     if adapter_commit_ts_override is not None and ledger_lock_ts_override is not None:
         adapter_commit_ts = dict(adapter_commit_ts_override)
         ledger_lock_ts = int(ledger_lock_ts_override)
     else:
         require(git_lock_ref is not None, "git_lock_ref required for Temporal Lock verification")
+        resolved_commit = _git(repo_root, "rev-parse", f"{git_lock_ref}^{{commit}}")
+        if lock_commit:
+            require(resolved_commit == lock_commit,
+                    f"manifest lock_commit ({lock_commit}) != git {git_lock_ref} ({resolved_commit})")
+        lock_commit = resolved_commit
         l_rel = str(ledger_path.resolve().relative_to(repo_root.resolve())) if ledger_path.resolve().is_relative_to(repo_root.resolve()) else None
         o_rel = str(oracle_registry_path.resolve().relative_to(repo_root.resolve())) if (oracle_registry_path and oracle_registry_path.resolve().is_relative_to(repo_root.resolve())) else None
         adapter_commit_ts, ledger_lock_ts = verify_git_temporal_lock(
@@ -461,20 +487,23 @@ def collect_campaign(
         "schema_version": OSB_SCHEMA_VERSION,
         "protocol_id": OSB_PROTOCOL_ID,
         "suite_id": manifest["suite_id"],
-        "oracle_id": manifest["oracle_id"],
+        "oracle_id": recomputed_oracle_id,
         "environment_id": ref_meta["environment_id"],
         "engine_build_id": campaign_build_id,
         "campaign_id": campaign_id,
         "manifest_sha256": msha,
         "ref_state_sha256": ref_sha,
+        "lock_ref": git_lock_ref or manifest.get("lock_ref") or "v0.3-ledger-lock",
+        "lock_commit": lock_commit,
+        "audit_rel_path": audit_rel_path,
     }
 
     replay_inputs = {
         "replay_inputs_schema": REPLAY_INPUTS_SCHEMA,
         "meta": meta,
-        "ledger_path": str(ledger_path),
-        "phase1_path": str(phase1_path) if phase1_path is not None else None,
-        "oracle_registry_path": str(oracle_registry_path) if oracle_registry_path is not None else None,
+        "ledger_path": _rel_if_inside(ledger_path, repo_root),
+        "phase1_path": _rel_if_inside(phase1_path, repo_root),
+        "oracle_registry_path": _rel_if_inside(oracle_registry_path, repo_root),
         "adapters": adapters,
         "adapter_commit_ts": adapter_commit_ts,
         "ledger_lock_ts": ledger_lock_ts,
@@ -502,7 +531,8 @@ def collect_campaign(
         n_target=n_target,
         min_full_suite=min_full_suite,
         anchor_engine=anchor_engine,
+        audit_rel_path=audit_rel_path,
     )
     if published_dir is not None:
-        write_published_artifacts(replayed, published_dir)
+        write_published_artifacts(replayed, published_dir, audit_out_path=audit_out_path)
     return replayed

@@ -1,17 +1,31 @@
 # SPDX-License-Identifier: Apache-2.0
-"""osb/3 CLI entrypoint: python3 -m osb {admit,collect,diff,replay}."""
+"""osb/3 CLI entrypoint: python3 -m osb {admit,freeze-manifest,collect,diff,replay}."""
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
+from .audit import build_suite_manifest, render_admission_audit
 from .collect import REPLAY_INPUTS_SCHEMA, collect_campaign
 from .diff import diff_campaigns, render_diff_markdown
 from .replay import assert_replay_matches_published, replay_campaign
-from .schema import load_ledger_with_phase1, require, strict_json_loads
+from .schema import (
+    load_ledger_with_phase1,
+    load_oracle_registry_with_raw,
+    require,
+    strict_json_loads,
+)
 from .score import leave_one_oracle_out_sensitivity, select_verified_core_decks
+
+
+def _resolve_repo_path(val: str | None, repo_root: Path) -> Path | None:
+    if not val:
+        return None
+    p = Path(val)
+    return p if p.is_absolute() else (repo_root / p)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,6 +40,20 @@ def main(argv: list[str] | None = None) -> int:
     p_admit.add_argument("--min-full-suite", type=int, default=6)
     p_admit.add_argument("--out", type=Path)
 
+    p_fm = sub.add_parser("freeze-manifest", help="Deterministically build manifest.json + ADMISSION_AUDIT.md")
+    p_fm.add_argument("--ledger", type=Path, required=True)
+    p_fm.add_argument("--phase1", type=Path, required=True)
+    p_fm.add_argument("--oracle-registry", type=Path, required=True)
+    p_fm.add_argument("--pdk-json", type=Path, default=None, help="JSON file containing PDK archives object")
+    p_fm.add_argument("--suite-id", default="sky130-core-v0.3")
+    p_fm.add_argument("--lock-ref", default="v0.3-ledger-lock")
+    p_fm.add_argument("--lock-commit", default=None)
+    p_fm.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
+    p_fm.add_argument("--n-target", type=int, default=8)
+    p_fm.add_argument("--min-full-suite", type=int, default=6)
+    p_fm.add_argument("--out-manifest", type=Path, required=True)
+    p_fm.add_argument("--out-audit", type=Path, required=True)
+
     p_col = sub.add_parser("collect", help="Assemble verified Ref + Pair VM evidence into replay_inputs.json + published outputs")
     p_col.add_argument("--manifest", type=Path, required=True)
     p_col.add_argument("--ledger", type=Path, required=True)
@@ -36,6 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     p_col.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
     p_col.add_argument("--out-inputs", type=Path, required=True)
     p_col.add_argument("--published-dir", type=Path, default=None)
+    p_col.add_argument("--audit-rel-path", default=None)
+    p_col.add_argument("--audit-out", type=Path, default=None)
     p_col.add_argument("--n-target", type=int, default=8)
     p_col.add_argument("--min-full-suite", type=int, default=6)
     p_col.add_argument("--git-lock-ref", default="v0.3-ledger-lock")
@@ -45,9 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     p_diff.add_argument("new", type=Path)
     p_diff.add_argument("--markdown", action="store_true")
 
-    p_rep = sub.add_parser("replay", help="CI gate: deterministically replay derived outputs and verify bit-identity")
+    p_rep = sub.add_parser("replay", help="CI gate: deterministically replay derived outputs and verify byte-identity")
     p_rep.add_argument("--inputs", type=Path, required=True, help="JSON bundle of replay inputs")
+    p_rep.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
     p_rep.add_argument("--published-dir", type=Path)
+    p_rep.add_argument("--audit-path", type=Path, default=None)
 
     args = p.parse_args(argv)
 
@@ -62,6 +94,31 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(txt)
         return 0
 
+    if args.cmd == "freeze-manifest":
+        lock_commit = args.lock_commit
+        if not lock_commit:
+            lock_commit = subprocess.check_output(
+                ["git", "-C", str(args.repo_root), "rev-parse", f"{args.lock_ref}^{{commit}}"],
+                text=True,
+            ).strip()
+        _, oracle_raw, _ = load_oracle_registry_with_raw(args.oracle_registry)
+        entries = load_ledger_with_phase1(args.ledger, args.phase1, args.oracle_registry)
+        sel = select_verified_core_decks(entries, n_target=args.n_target, min_full_suite=args.min_full_suite)
+        pdk_cfg = strict_json_loads(args.pdk_json.read_text(encoding="utf-8")) if args.pdk_json else None
+        manifest = build_suite_manifest(
+            entries, sel, oracle_raw, pdk_cfg,
+            suite_id=args.suite_id, lock_ref=args.lock_ref, lock_commit=lock_commit,
+        )
+        audit_md = render_admission_audit(
+            entries, sel, oracle_raw, lock_ref=args.lock_ref, lock_commit=lock_commit,
+        )
+        args.out_manifest.parent.mkdir(parents=True, exist_ok=True)
+        args.out_manifest.write_bytes((json.dumps(manifest, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8"))
+        args.out_audit.parent.mkdir(parents=True, exist_ok=True)
+        args.out_audit.write_bytes(audit_md.encode("utf-8"))
+        print(f"OSB_FREEZE_MANIFEST_OK: {args.out_manifest} ({manifest['admitted_count']}/{manifest['locked_candidate_count']} admitted)")
+        return 0
+
     if args.cmd == "collect":
         collect_campaign(
             manifest_path=args.manifest,
@@ -73,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
             repo_root=args.repo_root,
             out_inputs_path=args.out_inputs,
             published_dir=args.published_dir,
+            audit_rel_path=args.audit_rel_path,
+            audit_out_path=args.audit_out,
             n_target=args.n_target,
             min_full_suite=args.min_full_suite,
             git_lock_ref=args.git_lock_ref,
@@ -92,11 +151,13 @@ def main(argv: list[str] | None = None) -> int:
         if "replay_inputs_schema" in inp:
             require(inp["replay_inputs_schema"] == REPLAY_INPUTS_SCHEMA,
                     f"unsupported replay_inputs_schema: {inp['replay_inputs_schema']!r}")
+        ledger_p = _resolve_repo_path(inp["ledger_path"], args.repo_root)
+        require(ledger_p is not None, "replay inputs missing ledger_path")
         rep = replay_campaign(
             meta=inp["meta"],
-            ledger_path=Path(inp["ledger_path"]),
-            phase1_path=Path(inp["phase1_path"]) if inp.get("phase1_path") else None,
-            oracle_registry_path=Path(inp["oracle_registry_path"]) if inp.get("oracle_registry_path") else None,
+            ledger_path=ledger_p,
+            phase1_path=_resolve_repo_path(inp.get("phase1_path"), args.repo_root),
+            oracle_registry_path=_resolve_repo_path(inp.get("oracle_registry_path"), args.repo_root),
             adapters=inp["adapters"],
             adapter_commit_ts=inp["adapter_commit_ts"],
             ledger_lock_ts=int(inp["ledger_lock_ts"]),
@@ -108,8 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             anchor_engine=str(inp.get("anchor_engine", "ngspice-47")),
         )
         if args.published_dir:
-            assert_replay_matches_published(rep, args.published_dir)
-            print("OSB_REPLAY_OK: bit-identical match with published artifacts")
+            assert_replay_matches_published(rep, args.published_dir, audit_path=args.audit_path)
+            print("OSB_REPLAY_OK: byte-identical match with published artifacts")
         else:
             sys.stdout.write(rep["summary_md"])
         return 0

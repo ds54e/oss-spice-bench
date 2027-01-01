@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .audit import validate_manifest_basic, verify_manifest_matches_locked_evidence
 from .aws_campaign import (
     M8A_INSTANCE_TYPE,
     build_m8a_guest_script,
@@ -38,6 +39,26 @@ def active_project_instances(profile: str, project_tag: str) -> list[str]:
         "--output", "json",
     )
     return json.loads(raw)
+
+
+def active_project_volumes(profile: str, project_tag: str) -> list[str]:
+    raw = _aws(
+        profile, "ec2", "describe-volumes",
+        "--filters",
+        f"Name=tag:Project,Values={project_tag}",
+        "Name=status,Values=creating,available,in-use",
+        "--query", "Volumes[].VolumeId",
+        "--output", "json",
+    )
+    return json.loads(raw)
+
+
+def check_leftovers(profile: str, project_tag: str) -> dict[str, list[str]]:
+    """Inspect BOTH active EC2 instances and EBS volumes tagged Project=<project_tag>."""
+    return {
+        "instances": active_project_instances(profile, project_tag),
+        "volumes": active_project_volumes(profile, project_tag),
+    }
 
 
 def find_instances_by_client_token(profile: str, client_token: str, *, retries: int = 6, sleep_s: float = 5.0) -> list[str]:
@@ -133,6 +154,19 @@ def launch_and_run_m8a_vm(args) -> None:
     # Refuse dirty out_dir carrying stale complete.done!
     if (args.out_dir / "complete.done").exists():
         raise RuntimeError(f"refusing to run into dirty out_dir with existing complete.done: {args.out_dir}")
+
+    # Pre-launch manifest verification against locked evidence (Codex R3 P0 fix: never spend AWS on tampered/empty manifest!)
+    repo_root = Path(__file__).resolve().parent.parent
+    local_manifest_path = Path(args.manifest) if Path(args.manifest).is_absolute() else (repo_root / args.manifest)
+    if local_manifest_path.is_file():
+        m_obj = strict_json_loads(local_manifest_path.read_text(encoding="utf-8"))
+        validate_manifest_basic(m_obj)
+        sdir = local_manifest_path.resolve().parent
+        lp, p1p, regp = sdir / "candidate_ledger.jsonl", sdir / "phase1_evidence.jsonl", sdir / "oracle_versions.toml"
+        if lp.is_file() and p1p.is_file() and regp.is_file():
+            verify_manifest_matches_locked_evidence(
+                m_obj, ledger_path=lp, phase1_path=p1p, oracle_registry_path=regp,
+            )
 
     client_token = make_client_token(args.campaign_id, args.vm_id)
     userdata = build_m8a_userdata_watchdog(hours=args.hours)
@@ -297,16 +331,17 @@ def launch_and_run_m8a_vm(args) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="osb/3 AWS m8a.2xlarge SSH runner")
-    p.add_argument("--mode", choices=("ref", "pair"), required=True)
-    p.add_argument("--manifest", required=True, help="Repo-relative path to manifest.json")
-    p.add_argument("--campaign-id", required=True)
-    p.add_argument("--vm-id", required=True)
+    p.add_argument("--check-leftovers", action="store_true", help="Print active project EC2 instances & EBS volumes and exit")
+    p.add_argument("--mode", choices=("ref", "pair"), default=None)
+    p.add_argument("--manifest", default=None, help="Repo-relative path to manifest.json")
+    p.add_argument("--campaign-id", default=None)
+    p.add_argument("--vm-id", default=None)
     p.add_argument("--engine", default=None)
     p.add_argument("--ref-state", type=Path, default=None)
     p.add_argument("--hours", type=int, default=4)
     p.add_argument("--is-retry", action="store_true")
-    p.add_argument("--ledger", type=Path, required=True)
-    p.add_argument("--out-dir", type=Path, required=True)
+    p.add_argument("--ledger", type=Path, default=None)
+    p.add_argument("--out-dir", type=Path, default=None)
     p.add_argument("--git-ref", default="manifest-freeze-v0.3")
     p.add_argument("--expected-commit", default=None)
     p.add_argument("--repo", default="https://github.com/ds54e/oss-spice-bench")
@@ -319,6 +354,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ssh-key", type=Path, default=Path.home() / ".ssh/id_ed25519_aws_zams_bench")
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args(argv)
+    if args.check_leftovers:
+        print(json.dumps(check_leftovers(args.aws_profile, args.project_tag), indent=2))
+        return 0
+    for req_field in ("mode", "manifest", "campaign_id", "vm_id", "ledger", "out_dir"):
+        require(getattr(args, req_field) is not None, f"--{req_field.replace('_', '-')} is required")
     launch_and_run_m8a_vm(args)
     return 0
 
