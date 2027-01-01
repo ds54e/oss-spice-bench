@@ -1,0 +1,1436 @@
+{
+  "adapter_commit_ts": {
+    "neospice": 1798756339,
+    "ngspice-47": 1798756339,
+    "ohmic": 1798756339,
+    "sansho": 1798756339,
+    "sumac": 1798756339,
+    "xyce": 1798756339,
+    "zams": 1798756339
+  },
+  "adapters": {
+    "neospice": {
+      "adapter_version": "v0.3.0-neospice",
+      "build_mode": "source_native",
+      "engine_id": "neospice",
+      "license_engine": "MIT",
+      "model_backend": "builtin_cpp_bsim4",
+      "notes": "Pure-OSS C++20 SPICE engine (gcc-14 -march=native, upstream -ffp-contract=off).",
+      "pinned_commit": "9b306f546d189b77a8a42e5bed6ea802ab422749",
+      "pinned_tag": "v0.3.0",
+      "profiles": {
+        "core_recommended": {
+          "flags": [
+            "--setting",
+            "reltol-1e-4"
+          ],
+          "help_doc_ref": "neospice CLI --set wnflag=1 + SPICE .option reltol=1e-4 (docs/building.md)",
+          "profile_origin": "standard_engineering_default"
+        },
+        "default": {
+          "flags": []
+        },
+        "large_recommended": {
+          "flags": [
+            "--setting",
+            "reltol-1e-4"
+          ],
+          "help_doc_ref": "neospice CLI --set wnflag=1 + SPICE .option reltol=1e-4 (docs/building.md)",
+          "profile_origin": "standard_engineering_default"
+        }
+      },
+      "repo": "https://github.com/razorback16/neospice",
+      "spdx_license": "MIT",
+      "supports_pdks": [
+        "sky130A"
+      ],
+      "supports_threads": [
+        1,
+        4,
+        8
+      ],
+      "upstream_repo": "https://github.com/razorback16/neospice"
+    },
+    "ngspice-47": {
+      "adapter_version": "v0.3.0-ngspice-47",
+      "build_mode": "source_native",
+      "engine_id": "ngspice-47",
+      "license_engine": "BSD-3-Clause",
+      "model_backend": "builtin_c_bsim4_plus_osdi",
+      "notes": "v0.3 benchmark anchor (KLU + OpenMP, uniform gcc-14 -march=native).",
+      "pinned_commit": "894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f",
+      "pinned_tag": "47",
+      "profiles": {
+        "core_recommended": {
+          "flags": [
+            "--setting",
+            "klu-1e-4"
+          ],
+          "help_doc_ref": "ngspice 47 manual: option klu + reltol=1e-4 (KLU + OpenMP 8T)",
+          "profile_origin": "standard_engineering_default"
+        },
+        "default": {
+          "flags": []
+        },
+        "large_recommended": {
+          "flags": [
+            "--setting",
+            "klu-1e-4"
+          ],
+          "help_doc_ref": "ngspice 47 manual: option klu + reltol=1e-4 (KLU + OpenMP 8T)",
+          "profile_origin": "standard_engineering_default"
+        }
+      },
+      "spdx_license": "BSD-3-Clause",
+      "supports_pdks": [
+        "sky130A",
+        "ihp-sg13g2"
+      ],
+      "supports_threads": [
+        1,
+        4,
+        8
+      ],
+      "upstream_repo": "https://sourceforge.net/projects/ngspice/"
+    },
+    "ohmic": {
+      "adapter_version": "v0.3.2-ohmic",
+      "build_mode": "source_native",
+      "engine_id": "ohmic",
+      "license_engine": "MIT OR Apache-2.0",
+      "model_backend": "native_va_hdl",
+      "notes": "Passes --dialect ngspice-hs -j <threads> for SKY130 HSPICE-A parity. Native Rust BSIM4 + .hdl Verilog-A compiler.",
+      "pinned_commit": "fe440b65a744d7b835e52851b102c3cd959ada24",
+      "pinned_tag": "0.3.0-head",
+      "profiles": {
+        "core_recommended": {
+          "flags": [
+            "--setting",
+            "gear-1e-4"
+          ],
+          "help_doc_ref": "ohmic --help: -d ngspice-hs + SPICE .option method=gear reltol=1e-4",
+          "profile_origin": "standard_engineering_default"
+        },
+        "default": {
+          "flags": []
+        },
+        "large_recommended": {
+          "flags": [
+            "--setting",
+            "gear-1e-4"
+          ],
+          "help_doc_ref": "ohmic --help: -d ngspice-hs + SPICE .option method=gear reltol=1e-4",
+          "profile_origin": "standard_engineering_default"
+        }
+      },
+      "repo": "https://github.com/CyberdyneCorp/ohmic",
+      "spdx_license": "Apache-2.0",
+      "supports_pdks": [
+        "sky130A",
+        "ihp-sg13g2"
+      ],
+      "supports_threads": [
+        1,
+        4,
+        8
+      ],
+      "upstream_repo": "https://github.com/CyberdyneCorp/ohmic"
+    },
+    "sansho": {
+      "adapter_version": "v0.3.0-sansho",
+      "build_mode": "source_native",
+      "engine_id": "sansho",
+      "license_engine": "MIT OR Apache-2.0",
+      "model_backend": "builtin_rust_bsim4",
+      "pinned_commit": "6a93cecef9ce58c2f6b47f8260b5bef57763fd32",
+      "pinned_tag": "v0.1.0",
+      "profiles": {
+        "core_recommended": {
+          "flags": [
+            "--setting",
+            "reltol-1e-4"
+          ],
+          "help_doc_ref": "sansho --help: SPICE .option reltol=1e-4",
+          "profile_origin": "standard_engineering_default"
+        },
+        "default": {
+          "flags": []
+        },
+        "large_recommended": {
+          "flags": [
+            "--setting",
+            "reltol-1e-4"
+          ],
+          "help_doc_ref": "sansho --help: SPICE .option reltol=1e-4",
+          "profile_origin": "standard_engineering_default"
+        }
+      },
+      "repo": "https://github.com/hayatree/sansho",
+      "spdx_license": "Apache-2.0",
+      "supports_pdks": [
+        "sky130A"
+      ],
+      "supports_threads": [
+        1,
+        4,
+        8
+      ],
+      "upstream_repo": "https://github.com/hayatree/sansho"
+    },
+    "sumac": {
+      "adapter_version": "v0.3.0-sumac",
+      "build_mode": "source_native",
+      "engine_id": "sumac",
+      "license_engine": "MPL-2.0",
+      "model_backend": "builtin_rust_bsim4",
+      "notes": "SKY130 contestant (native Rust BSIM4 + multi-threaded solver, gcc-14 + Rust 1.101.0 -C target-cpu=native).",
+      "pinned_commit": "6195b1ab88ca44b672f10df7def5c07f0d4798fa",
+      "pinned_tag": "v0.1.1",
+      "profiles": {
+        "core_recommended": {
+          "flags": [
+            "--setting",
+            "gear-1e-4"
+          ],
+          "help_doc_ref": "sumac --help: SPICE .option method=gear reltol=1e-4",
+          "profile_origin": "standard_engineering_default"
+        },
+        "default": {
+          "flags": []
+        },
+        "large_recommended": {
+          "flags": [
+            "--setting",
+            "gear-1e-4"
+          ],
+          "help_doc_ref": "sumac --help: SPICE .option method=gear reltol=1e-4",
+          "profile_origin": "standard_engineering_default"
+        }
+      },
+      "repo": "https://github.com/analogjedi/sumac-sim",
+      "spdx_license": "MPL-2.0",
+      "supports_pdks": [
+        "sky130A"
+      ],
+      "supports_threads": [
+        1,
+        4,
+        8
+      ],
+      "upstream_repo": "https://github.com/analogjedi/sumac-sim"
+    },
+    "xyce": {
+      "adapter_version": "v0.3.0-xyce-mpi-sky130",
+      "build_mode": "source_native",
+      "engine_id": "xyce",
+      "license_engine": "GPL-3.0-only",
+      "model_backend": "builtin_cpp_bsim4",
+      "notes": "Pure-OSS MPI (OpenMPI + Trilinos 14.4.0 Zoltan PHG + OpenBLAS + SuiteSparse/AMD, gcc-14 -march=native); ZERO ParMETIS/METIS/MKL/NICSLU/RAD/NONFREE.",
+      "pinned_commit": "a592a42ae7472151d1c8e3bca0ca62d27476f2f3",
+      "pinned_tag": "Release-7.10.0",
+      "profiles": {
+        "core_recommended": {
+          "flags": [
+            "--setting",
+            "reltol-1e-4-np1"
+          ],
+          "help_doc_ref": "Xyce Reference Guide: .options timeint reltol=1e-4 (1 MPI rank for <10k unknowns)",
+          "profile_origin": "standard_engineering_default"
+        },
+        "default": {
+          "flags": []
+        },
+        "large_recommended": {
+          "flags": [
+            "--setting",
+            "reltol-1e-4-np8"
+          ],
+          "help_doc_ref": "Xyce Parallel Guide: mpirun -np 8 + .options timeint reltol=1e-4 (AztecOO for >=10k unknowns)",
+          "profile_origin": "standard_engineering_default"
+        }
+      },
+      "repo": "https://github.com/Xyce/Xyce",
+      "spdx_license": "GPL-3.0-only",
+      "supports_pdks": [
+        "sky130A"
+      ],
+      "supports_threads": [
+        1,
+        4,
+        8
+      ],
+      "upstream_repo": "https://github.com/Xyce/Xyce"
+    },
+    "zams": {
+      "adapter_version": "v0.3.0-zams",
+      "build_mode": "source_native",
+      "engine_id": "zams",
+      "license_engine": "Apache-2.0",
+      "model_backend": "osdi",
+      "notes": "Requires empty HOME. All-Native source build (gcc-14 OSDI --march native + Rust 1.101.0 -C target-cpu=native).",
+      "pinned_commit": "091d430af9ecf669f333b6307b5bf2f0da2e0314",
+      "pinned_tag": "v0.76.0",
+      "profiles": {
+        "core_recommended": {
+          "flags": [
+            "--setting",
+            "vx"
+          ],
+          "help_doc_ref": "zams sim --help: --preset vx (official v0.74+ PEX preset honoring .tran TMAX)",
+          "profile_origin": "upstream_documented"
+        },
+        "default": {
+          "flags": []
+        },
+        "large_recommended": {
+          "flags": [
+            "--setting",
+            "vx"
+          ],
+          "help_doc_ref": "zams sim --help: --preset vx (official v0.74+ PEX preset honoring .tran TMAX)",
+          "profile_origin": "upstream_documented"
+        }
+      },
+      "repo": "https://github.com/ds54e/zams",
+      "spdx_license": "Apache-2.0",
+      "supports_pdks": [
+        "sky130A",
+        "ihp-sg13g2"
+      ],
+      "supports_threads": [
+        1,
+        4,
+        8
+      ],
+      "upstream_repo": "https://github.com/ds54e/zams"
+    }
+  },
+  "anchor_engine": "ngspice-47",
+  "ledger_lock_ts": 1798756419,
+  "ledger_path": "suites/sky130-core-v0.3/candidate_ledger.jsonl",
+  "meta": {
+    "audit_rel_path": "../../suites/sky130-core-v0.3/ADMISSION_AUDIT.md",
+    "campaign_id": "v03-sky130-core",
+    "engine_build_id": "ff22f4bcc60d8426d907a54bfc017f8639923622834b402b90a121ddca1a5887",
+    "environment_id": "aws-m8a.2xlarge-zen5-gcc14-rust1.101.0-ubuntu24.04",
+    "lock_commit": "358735320b7f19a98a00c7a00062f34e602f872f",
+    "lock_ref": "v0.3-ledger-lock",
+    "manifest_sha256": "3fc301e99abab0a25f265ff30d5bb74b4375806f65f1f93428c4b997b1d25d5b",
+    "oracle_id": "657f5bc35ab85aa6115306b13a7299711aa52afa5070b56d9cdee95c21373146",
+    "protocol_id": "osb-allopen-v0.3",
+    "ref_state_sha256": "c27692f14c705b3ec08a8df8654a8a879e6f010e91298ed9c6268d5682dccbeb",
+    "schema_version": "osb/3",
+    "suite_id": "sky130-core-v0.3"
+  },
+  "min_full_suite": 6,
+  "n_target": 8,
+  "oracle_registry_path": "suites/sky130-core-v0.3/oracle_versions.toml",
+  "phase1_path": "suites/sky130-core-v0.3/phase1_evidence.jsonl",
+  "raw_pair_blocks": [
+    {
+      "anchor_walls_s": [
+        99.152057608,
+        97.754833924,
+        97.06841114,
+        98.04934162
+      ],
+      "contestant_walls_s": [
+        60.407737553,
+        60.369315107,
+        58.851377305,
+        62.205280112
+      ],
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "sumac",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sumac"
+    },
+    {
+      "anchor_walls_s": [
+        6.741601039,
+        6.721996625,
+        6.538319707,
+        6.601928141
+      ],
+      "contestant_walls_s": [
+        1.196427523,
+        1.191094504,
+        1.195497137,
+        1.192709857
+      ],
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "sumac",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sumac"
+    },
+    {
+      "anchor_walls_s": [
+        14.093418894,
+        14.007700543,
+        14.089457658,
+        13.897329338
+      ],
+      "contestant_walls_s": [
+        2.192289249,
+        2.179720024,
+        2.190185387,
+        2.183222446
+      ],
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "sumac",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sumac"
+    },
+    {
+      "anchor_walls_s": [
+        25.391441783,
+        25.051589308,
+        25.016914557,
+        25.056112046
+      ],
+      "contestant_walls_s": [
+        5.017331031,
+        5.064481212,
+        4.976403704,
+        5.018122612
+      ],
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "sumac",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sumac"
+    },
+    {
+      "anchor_walls_s": [
+        22.139237186,
+        21.867807569,
+        21.987878983,
+        21.844633649
+      ],
+      "contestant_walls_s": [
+        10.379574965,
+        10.387426409,
+        10.374618197,
+        10.331202833
+      ],
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "sumac",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sumac"
+    },
+    {
+      "anchor_walls_s": [
+        67.282432993,
+        67.048865233,
+        66.566532922,
+        66.813323379
+      ],
+      "contestant_walls_s": [
+        153.293884852,
+        154.33920426,
+        155.136717101,
+        153.283895884
+      ],
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "sumac",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sumac"
+    },
+    {
+      "anchor_walls_s": [
+        14.076757818,
+        14.170323717,
+        14.050919952,
+        13.986487508
+      ],
+      "contestant_walls_s": [
+        14.760126287,
+        14.678262165,
+        14.729862293,
+        14.731752267
+      ],
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "xyce",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-xyce-r1"
+    },
+    {
+      "anchor_walls_s": [
+        25.098738592,
+        25.123264865,
+        24.960990558,
+        24.854820852
+      ],
+      "contestant_walls_s": [
+        39.310054262,
+        38.700501562,
+        38.849818057,
+        39.01086642
+      ],
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "xyce",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-xyce-r1"
+    },
+    {
+      "anchor_walls_s": [
+        22.114488843,
+        22.027908796,
+        22.075643131,
+        22.086891944
+      ],
+      "contestant_walls_s": [
+        43.031644567,
+        42.773801401,
+        42.370821293,
+        42.366067771
+      ],
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "xyce",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-xyce-r1"
+    },
+    {
+      "anchor_walls_s": [
+        67.598008292,
+        67.182668464,
+        67.260075636,
+        66.944537338
+      ],
+      "contestant_walls_s": [
+        338.374162689,
+        338.864798276,
+        338.639051118,
+        337.386667521
+      ],
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "xyce",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-xyce-r1"
+    },
+    {
+      "anchor_walls_s": [
+        97.423376032,
+        98.050434303,
+        98.388003878,
+        98.625836718
+      ],
+      "contestant_walls_s": [
+        86.006583683,
+        86.300511068,
+        86.993946151,
+        88.477392779
+      ],
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "ohmic",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-ohmic"
+    },
+    {
+      "anchor_walls_s": [
+        6.681655275,
+        6.726052079,
+        6.681321872,
+        6.850163451
+      ],
+      "contestant_walls_s": [
+        2.336096614,
+        2.358909297,
+        2.375530068,
+        2.34726809
+      ],
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "ohmic",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-ohmic"
+    },
+    {
+      "anchor_walls_s": [
+        14.123403627,
+        14.198762053,
+        14.008403157,
+        14.182551318
+      ],
+      "contestant_walls_s": [
+        4.770595257,
+        4.645781659,
+        4.658710537,
+        4.793132294
+      ],
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "ohmic",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-ohmic"
+    },
+    {
+      "anchor_walls_s": [
+        22.050287668,
+        22.274934121,
+        22.044246475,
+        21.952631952
+      ],
+      "contestant_walls_s": [
+        20.437785549,
+        20.381666457,
+        20.482607028,
+        20.232725065
+      ],
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "ohmic",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-ohmic"
+    },
+    {
+      "anchor_walls_s": [
+        67.367841291,
+        67.446153021,
+        67.721917164,
+        67.35107007
+      ],
+      "contestant_walls_s": [
+        95.337486743,
+        95.287781858,
+        95.641415398,
+        95.438481772
+      ],
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "ohmic",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-ohmic"
+    },
+    {
+      "anchor_walls_s": [
+        67.826555475,
+        67.428031113,
+        67.20541082,
+        67.963943859
+      ],
+      "contestant_walls_s": [
+        154.265662484,
+        153.187804356,
+        151.661231731,
+        153.013134447
+      ],
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "zams",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-zams"
+    },
+    {
+      "anchor_walls_s": [
+        6.753968276,
+        6.702496805,
+        6.797172606,
+        6.736153486
+      ],
+      "contestant_walls_s": [
+        5.633056524,
+        5.64080332,
+        5.60943078,
+        5.624662314
+      ],
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "sansho",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sansho"
+    },
+    {
+      "anchor_walls_s": [
+        67.793661278,
+        67.122096785,
+        67.708232224,
+        67.44965286
+      ],
+      "contestant_walls_s": [
+        135.648544569,
+        135.931570654,
+        135.416389505,
+        136.608867713
+      ],
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "sansho",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-sansho"
+    },
+    {
+      "anchor_walls_s": [
+        98.796001666,
+        97.832931542,
+        97.193999317,
+        97.799550456
+      ],
+      "contestant_walls_s": [
+        140.373139242,
+        140.11935393,
+        142.396361323,
+        139.782793893
+      ],
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "neospice",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-neospice"
+    },
+    {
+      "anchor_walls_s": [
+        6.725195976,
+        6.73471679,
+        6.736928896,
+        6.703930778
+      ],
+      "contestant_walls_s": [
+        5.74848929,
+        5.75066544,
+        5.767594749,
+        5.770476732
+      ],
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "neospice",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-neospice"
+    },
+    {
+      "anchor_walls_s": [
+        21.870289174,
+        21.979370929,
+        21.982770189,
+        22.16971871
+      ],
+      "contestant_walls_s": [
+        18.905516017,
+        18.816772807,
+        18.964333304,
+        18.919141018
+      ],
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "neospice",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-neospice"
+    },
+    {
+      "anchor_walls_s": [
+        67.336368044,
+        67.554157416,
+        67.035165098,
+        67.634813494
+      ],
+      "contestant_walls_s": [
+        91.144567692,
+        92.18592371,
+        91.137264022,
+        92.649973144
+      ],
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "neospice",
+      "timing_status": "ANCHORED_PAIR",
+      "vm_id": "v03-pair-neospice"
+    }
+  ],
+  "raw_verdicts_default": [
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.2410272271172076
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.00793388708336673
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.0031475757748422595,
+        "xyce": 0.008513986845681831
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "xyce": 0.26770508822742123
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 179.5022699494631,
+        "xyce": 179.49023925585615
+      },
+      "status": "WRONG_ANSWER"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 5.341711517341022
+      },
+      "status": "WRONG_ANSWER"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.07976105345259832,
+        "ohmic": 0.1310650658052026
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.006219612149838127,
+        "ohmic": 0.007308485829393696
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.0027397367824311125,
+        "ohmic": 0.003635757163977793,
+        "xyce": 0.009167888962358095
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.13838996776533996,
+        "xyce": 0.12770235434562682
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.16038003888579158,
+        "ohmic": 0.1518453330310076,
+        "xyce": 0.16204358962513488
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.11932601896614696,
+        "ohmic": 0.17342961329921358
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 0.017374324211782977,
+        "ohmic": 0.018582783871901043
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 0.10764895590151813
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 0.7654358322113611,
+        "ohmic": 0.7739784408997373
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 1.1443206465635647,
+        "ohmic": 1.0480143820085455
+      },
+      "status": "WRONG_ANSWER"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.25290016803927173
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.009585704850056942
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.001941948232475621,
+        "xyce": 0.008511058853299946
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 1184.375659450717,
+        "xyce": 1184.3720250480878
+      },
+      "status": "WRONG_ANSWER"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 1.5066337336547355
+      },
+      "status": "WRONG_ANSWER"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {
+        "ngspice-47": 0.009426659660216608,
+        "ohmic": 0.00686068908377635
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {
+        "ngspice-47": 0.13686235563398153,
+        "ohmic": 0.16898394039191048
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "status": "OOM"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {
+        "ngspice-47": 0.011594461686992297,
+        "ohmic": 0.010379540314176611
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {
+        "ngspice-47": 0.3078665772100415,
+        "ohmic": 0.3322898594470046
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 0.23993232645698193,
+        "ohmic": 0.2410115554505321
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 0.009654976263329118,
+        "ohmic": 0.007933171252660909
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {},
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 62.60327760461259,
+        "ohmic": 62.612348065748186,
+        "xyce": 62.60150962659612
+      },
+      "status": "WRONG_ANSWER"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 5.250646072889605,
+        "ohmic": 5.3417116071053385
+      },
+      "status": "WRONG_ANSWER"
+    }
+  ],
+  "raw_verdicts_rec": [
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.15551791791579284
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.00793388708336673
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.0031475757748422595,
+        "xyce": 0.008513986845681831
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "xyce": 0.10268660098526894
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.24710477477997358,
+        "xyce": 0.23690244897238752
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "ngspice-47",
+      "per_oracle_q": {
+        "ohmic": 0.32944033476508644
+      },
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.07133358651998378,
+        "ohmic": 0.09064118501349583
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.020951513661960023,
+        "ohmic": 0.01792506621272061
+      },
+      "short_runtime": true,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.00341049582891495,
+        "ohmic": 0.0024935859611163735,
+        "xyce": 0.00933212485302315
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.12732128138963628,
+        "xyce": 0.12479692948941246
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.015050464195525868,
+        "ohmic": 0.006514517796611429,
+        "xyce": 0.016714256736770815
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "sumac",
+      "per_oracle_q": {
+        "ngspice-47": 0.12638110892652088,
+        "ohmic": 0.17391637851975258
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 0.017374324211782977,
+        "ohmic": 0.018582783871901043
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 0.09557603645495849
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 0.04804904047647072,
+        "ohmic": 0.056585525497481345
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "xyce",
+      "per_oracle_q": {
+        "ngspice-47": 0.8412756536709614,
+        "ohmic": 0.9379989244222423
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.20125953135670116
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.020989915764333532
+      },
+      "short_runtime": true,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.004126508555979402,
+        "xyce": 0.009294679761673308
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.29140244635524704,
+        "xyce": 0.28973814393226127
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "ohmic",
+      "per_oracle_q": {
+        "ngspice-47": 0.33458011906879226
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {
+        "ngspice-47": 1.5537382185346287,
+        "ohmic": 1.5517832861583942
+      },
+      "short_runtime": false,
+      "status": "WRONG_ANSWER"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "zams",
+      "per_oracle_q": {
+        "ngspice-47": 0.08752187538266687,
+        "ohmic": 0.1725433561878041
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "OOM"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {
+        "ngspice-47": 0.011137809360062256,
+        "ohmic": 0.010399119370374695
+      },
+      "short_runtime": true,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "sansho",
+      "per_oracle_q": {
+        "ngspice-47": 0.07616288124390538,
+        "ohmic": 0.11193386035740062
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "csdac255-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 0.11137382372314875,
+        "ohmic": 0.1555269932629777
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "fdda-cmfb-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 0.009654977059336822,
+        "ohmic": 0.007933175416596772
+      },
+      "short_runtime": true,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "guitar-pedal-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "og-ldo-c-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {},
+      "short_runtime": false,
+      "status": "CRASH"
+    },
+    {
+      "deck_id": "tt06-555-timer-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 0.23929912820613386,
+        "ohmic": 0.24783724575221236,
+        "xyce": 0.23763491247356494
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    },
+    {
+      "deck_id": "tt09-tdc-rc-pex",
+      "engine_id": "neospice",
+      "per_oracle_q": {
+        "ngspice-47": 0.23837444315438852,
+        "ohmic": 0.32943997737012226
+      },
+      "short_runtime": false,
+      "status": "PASS"
+    }
+  ],
+  "replay_inputs_schema": "osb3-replay-inputs/1"
+}
