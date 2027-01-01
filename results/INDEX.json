@@ -1,0 +1,187 @@
+{
+  "archived_legacy_tags": [
+    {
+      "commit_sha": "ec1fca77d879165c35d2d032157735963b14047c",
+      "date": "2026-12-30T10:08:18+09:00",
+      "name": "manifest-freeze-v0.1",
+      "raw_tag_object": "object ec1fca77d879165c35d2d032157735963b14047c\ntype commit\ntag manifest-freeze-v0.1\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798592898 +0900\n\nFrozen v0.1 benchmark manifest and harness (pre-Zams; 6/6 AWS c8a.2xlarge ngspice preflight PASS)\n",
+      "tag_object_sha": "d03ce42c9b67061ee924238c88f1a2423ee51659"
+    },
+    {
+      "commit_sha": "e6db246069a22b39dc51e90677b285074740cf8b",
+      "date": "2026-12-30T21:30:08+09:00",
+      "name": "results-v0.1",
+      "raw_tag_object": "object e6db246069a22b39dc51e90677b285074740cf8b\ntype commit\ntag results-v0.1\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798633808 +0900\n\nCanonical v0.1 AWS c8a.2xlarge results (ngspice-47 vs Zams v0.61.0)\n",
+      "tag_object_sha": "c14f30bc14f1c4e94783d7c2253faa61fab8107f"
+    },
+    {
+      "commit_sha": "b5395668336d2df18284c60cfe8cd9cebe1fd3dd",
+      "date": "2026-12-30T22:57:54+09:00",
+      "name": "v0.1.2",
+      "raw_tag_object": "object b5395668336d2df18284c60cfe8cd9cebe1fd3dd\ntype commit\ntag v0.1.2\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798639074 +0900\n\nv0.1.2 pure container boundary refactor (130/130 unit + live podman E2E PASS)\n",
+      "tag_object_sha": "4510a13aa98f29c4da4f34801614c5d73fb006b3"
+    },
+    {
+      "commit_sha": "7fde702eab4ed7f75409341c86717306d0bd0227",
+      "date": "2026-12-31T15:23:18+09:00",
+      "name": "manifest-freeze-v0.2",
+      "raw_tag_object": "object 7fde702eab4ed7f75409341c86717306d0bd0227\ntype commit\ntag manifest-freeze-v0.2\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798698198 +0900\n\noss-spice-bench manifest-freeze-v0.2 (3/3 pre-freeze audit approved)\n",
+      "tag_object_sha": "096d9e80eb313b453cb675ba77f2c4027da358e0"
+    },
+    {
+      "commit_sha": "4fb95db96e59147a8ca0cb92b9d305d5a825793b",
+      "date": "2026-12-31T17:50:38+09:00",
+      "name": "manifest-freeze-v0.2.1",
+      "raw_tag_object": "object 4fb95db96e59147a8ca0cb92b9d305d5a825793b\ntype commit\ntag manifest-freeze-v0.2.1\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798707038 +0900\n\nv0.2.1 toolchain-only revision of manifest-freeze-v0.2: switch simulators/xyce/Dockerfile from Ubuntu 24.04 gcc-13 to gcc-14 via OMPI_CC/CXX/FC to bypass GCC 13 AVX-512 Zen 5 SLP vectorizer ICE on AWS c8a.2xlarge. Zero changes to decks, slots, gates, ngspice-47 anchor, ref_basis_sha256, or local_known_selection.json.\n",
+      "tag_object_sha": "ee1ebfd5eb1fb29fd5049e8c230b8d1f6b1c8f7a"
+    },
+    {
+      "commit_sha": "5a49ae8bbe59f2be3ae7125de24c6621df1c97d6",
+      "date": "2026-12-31T23:30:55+09:00",
+      "name": "results-v0.2",
+      "raw_tag_object": "object 5a49ae8bbe59f2be3ae7125de24c6621df1c97d6\ntype commit\ntag results-v0.2\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798727455 +0900\n\nPublish oss-spice-bench v0.2 canonical AWS c8a.2xlarge results (manifest-freeze-v0.2.1)\n",
+      "tag_object_sha": "3c61067a6973ca02549225422c3dd593327f019e"
+    },
+    {
+      "commit_sha": "056974d5f742ad89228cbe39c43259a5921f8f13",
+      "date": "2027-01-01T04:39:20+09:00",
+      "name": "manifest-freeze-v0.2.2",
+      "raw_tag_object": "object 056974d5f742ad89228cbe39c43259a5921f8f13\ntype commit\ntag manifest-freeze-v0.2.2\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798745960 +0900\n\nFreeze manifest-freeze-v0.2.2: v0.2-r1 minor refresh (Zams v0.75.0 All-Native vx + Ohmic 0.3.0 gear-1e-4, identical ref_basis_sha256)\n",
+      "tag_object_sha": "ff9586d8bdee93df953298dbacc0aab76234bc33"
+    },
+    {
+      "commit_sha": "19c4fe5a6362b4b7aabc560764a11e760b89b39a",
+      "date": "2027-01-01T06:49:54+09:00",
+      "name": "results-v0.2-r1",
+      "raw_tag_object": "object 19c4fe5a6362b4b7aabc560764a11e760b89b39a\ntype commit\ntag results-v0.2-r1\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798753794 +0900\n\nPublished results-v0.2-r1 (manifest-freeze-v0.2.2, 6/6 All-Native, 198 merged Pair rows, 3/3 audited)\n",
+      "tag_object_sha": "807b9d3c72057329e8e1a128119ce28dfd443966"
+    },
+    {
+      "commit_sha": "358735320b7f19a98a00c7a00062f34e602f872f",
+      "date": "2027-01-01T07:33:39+09:00",
+      "name": "v0.3-ledger-lock",
+      "raw_tag_object": "object 358735320b7f19a98a00c7a00062f34e602f872f\ntype commit\ntag v0.3-ledger-lock\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798756419 +0900\n\nv0.3 SKY130 Core Ledger Lock (Temporal Lock verified: all 7 adapter.toml profiles committed prior at 555cc7a)\n",
+      "tag_object_sha": "e028c3a80b901c1c7fdbaeb1572f818e3c500e69"
+    },
+    {
+      "commit_sha": "de5e669731984716acf17b9d60039bb851c684c9",
+      "date": "2027-01-01T11:09:00+09:00",
+      "name": "manifest-freeze-v0.3",
+      "raw_tag_object": "object de5e669731984716acf17b9d60039bb851c684c9\ntype commit\ntag manifest-freeze-v0.3\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798769340 +0900\n\nmanifest-freeze-v0.3: 6/6 full-suite VERIFIED_CORE SKY130 PEX decks, all-15 ADMISSION_AUDIT, Gate A 7/7 engines verified\n",
+      "tag_object_sha": "d3545cbe1b607793d28576c45b0968b09820e655"
+    },
+    {
+      "commit_sha": "9d3514b6e5edaa1c26b709f8b8571fe44ded4a40",
+      "date": "2027-01-01T20:04:55+09:00",
+      "name": "results-v0.3",
+      "raw_tag_object": "object 9d3514b6e5edaa1c26b709f8b8571fe44ded4a40\ntype commit\ntag results-v0.3\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798801495 +0900\n\nPublished v0.3 SKY130 Core results (manifest-freeze-v0.3, 7 engines, 6/6 anchored, osb replay & LODO verified)\n",
+      "tag_object_sha": "c7b89431762cec338c77a37a9e17bd6637f59965"
+    },
+    {
+      "commit_sha": "103683ebbd2c1fa795d8445d660a62d50275fb73",
+      "date": "2027-01-01T20:47:34+09:00",
+      "name": "manifest-freeze-ihp-core-v0.4",
+      "raw_tag_object": "object 103683ebbd2c1fa795d8445d660a62d50275fb73\ntype commit\ntag manifest-freeze-ihp-core-v0.4\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798804054 +0900\n\nZero-All freeze of ihp-core-v0.4 (v0.4, osb/4, 8 org-disjoint IHP SG13G2 decks, 4 independent lineages incl. Zams v0.79.0 & ElectronSim v0.1.3, 4/4 APPROVE)\n",
+      "tag_object_sha": "7ae153c9da4bdeeaf4d545ea7f3b983a3df60eb3"
+    },
+    {
+      "commit_sha": "103683ebbd2c1fa795d8445d660a62d50275fb73",
+      "date": "2027-01-01T20:47:34+09:00",
+      "name": "manifest-freeze-sky130-large-v0.4",
+      "raw_tag_object": "object 103683ebbd2c1fa795d8445d660a62d50275fb73\ntype commit\ntag manifest-freeze-sky130-large-v0.4\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798804054 +0900\n\nZero-All freeze of sky130-large-v0.4 (Wave 2, osb/4, 2 RC-PEX Large decks, 7 engines incl. Zams v0.79.0, 4/4 APPROVE)\n",
+      "tag_object_sha": "5d69fd092a2b11bdc2217cdd6c219c8fb346ec03"
+    },
+    {
+      "commit_sha": "f29fd8f4677e47ce628981b312f5ce5b4f469153",
+      "date": "2027-01-01T22:37:25+09:00",
+      "name": "manifest-freeze-ihp-core-v0.4.1",
+      "raw_tag_object": "object f29fd8f4677e47ce628981b312f5ce5b4f469153\ntype commit\ntag manifest-freeze-ihp-core-v0.4.1\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798810645 +0900\n\nosb/4 IHP Core manifest freeze (Zams v0.80.0 + hardened v04 runner)\n",
+      "tag_object_sha": "1e5944583eb040ac3bc7aa8227475c3c909d775e"
+    },
+    {
+      "commit_sha": "f29fd8f4677e47ce628981b312f5ce5b4f469153",
+      "date": "2027-01-01T22:37:25+09:00",
+      "name": "manifest-freeze-sky130-large-v0.4.1",
+      "raw_tag_object": "object f29fd8f4677e47ce628981b312f5ce5b4f469153\ntype commit\ntag manifest-freeze-sky130-large-v0.4.1\ntagger ds54e <17592097+ds54e@users.noreply.github.com> 1798810645 +0900\n\nosb/4 SKY130 Large manifest freeze (Zams v0.80.0 + hardened v04 runner)\n",
+      "tag_object_sha": "83e48f51c9ff2e5880869b906036dec60a59a520"
+    }
+  ],
+  "releases": [
+    {
+      "archived_freeze_tag": "manifest-freeze-v0.1",
+      "archived_result_tag": "results-v0.1",
+      "checksums_file": "results/v0.1/CHECKSUMS.sha256",
+      "checksums_sha256": "6688503e08967ee68badab8ff1ccf39b29aa50ea3a6062010d7025d61eaf8eda",
+      "file_count": 227,
+      "freeze_commit_sha": "ec1fca77d879165c35d2d032157735963b14047c",
+      "historical_replay_note": "Check out commit e6db246069a22b39dc51e90677b285074740cf8b in an isolated clone to run that generation's original verifier.",
+      "protocol_schema": "osb/1",
+      "release_tag": null,
+      "replayable_by_current_cli": false,
+      "result_commit_sha": "e6db246069a22b39dc51e90677b285074740cf8b",
+      "results_dir": "results/v0.1",
+      "status": "ARCHIVED",
+      "version": "v0.1"
+    },
+    {
+      "archived_freeze_tag": "manifest-freeze-v0.2.1",
+      "archived_result_tag": "results-v0.2",
+      "checksums_file": "results/v0.2/CHECKSUMS.sha256",
+      "checksums_sha256": "f226b576b714b06ea3092303e8fbc235d2c8161f12b120625582f0f06ec93a99",
+      "file_count": 213,
+      "freeze_commit_sha": "4fb95db96e59147a8ca0cb92b9d305d5a825793b",
+      "historical_replay_note": "Check out commit 5a49ae8bbe59f2be3ae7125de24c6621df1c97d6 in an isolated clone to run that generation's original verifier.",
+      "protocol_schema": "osb/2",
+      "release_tag": null,
+      "replayable_by_current_cli": false,
+      "result_commit_sha": "5a49ae8bbe59f2be3ae7125de24c6621df1c97d6",
+      "results_dir": "results/v0.2",
+      "status": "ARCHIVED",
+      "version": "v0.2"
+    },
+    {
+      "archived_freeze_tag": "manifest-freeze-v0.2.2",
+      "archived_result_tag": "results-v0.2-r1",
+      "checksums_file": "results/v0.2-r1/CHECKSUMS.sha256",
+      "checksums_sha256": "15d2d6e9f3f63e0b735979fd336087a6349601646e1974a80a9433ade355a9b6",
+      "file_count": 228,
+      "freeze_commit_sha": "056974d5f742ad89228cbe39c43259a5921f8f13",
+      "historical_replay_note": "Check out commit 19c4fe5a6362b4b7aabc560764a11e760b89b39a in an isolated clone to run that generation's original verifier.",
+      "protocol_schema": "osb/2",
+      "release_tag": null,
+      "replayable_by_current_cli": false,
+      "result_commit_sha": "19c4fe5a6362b4b7aabc560764a11e760b89b39a",
+      "results_dir": "results/v0.2-r1",
+      "status": "ARCHIVED",
+      "version": "v0.2-r1"
+    },
+    {
+      "admitted_orgs": [
+        "13hihi31",
+        "algofoogle",
+        "nanikgeorge",
+        "ogggggish",
+        "skillsurf",
+        "vincentfusco"
+      ],
+      "archived_freeze_tag": "manifest-freeze-v0.3",
+      "archived_result_tag": "results-v0.3",
+      "checksums_file": "results/v0.3/CHECKSUMS.sha256",
+      "checksums_sha256": "df99e7126a497681b9a64c2fe52abfaf237d260cee3443cc8b762c38aebf7b34",
+      "file_count": 12,
+      "freeze_commit_sha": "de5e669731984716acf17b9d60039bb851c684c9",
+      "historical_replay_note": "Check out commit 9d3514b6e5edaa1c26b709f8b8571fe44ded4a40 in an isolated clone to run that generation's original verifier.",
+      "manifest_sha256": "78822305ca792f86d447ddabfc279b294dbfef768d5aa3422fe8e761dfd98401",
+      "protocol_schema": "osb/3",
+      "release_tag": null,
+      "replayable_by_current_cli": false,
+      "result_commit_sha": "9d3514b6e5edaa1c26b709f8b8571fe44ded4a40",
+      "results_dir": "results/v0.3",
+      "status": "ARCHIVED",
+      "suite_id": "sky130-core-v0.3",
+      "version": "v0.3"
+    }
+  ],
+  "schema_version": "osb-results-index/1",
+  "tag_policy": "semver-release-only-from-v0.4.0"
+}

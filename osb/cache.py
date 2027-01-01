@@ -718,7 +718,7 @@ def ensure_engine_image(
         engine_build_id=prov["engine_build_id"],
         cpu_sig_sha256=sig["cpu_sig_sha256"],
     )
-    require_rust = adapter_cfg.get("engine_id") in ("zams", "ohmic", "sumac", "sansho")
+    require_rust = adapter_cfg.get("engine_id") in ("zams", "ohmic", "sumac", "sansho", "electronsim")
     lock_path, leases_dir, _ = resolve_lock_and_lease_paths(runtime, croot, shared_lock_dir=shared_lock_dir)
     meta_path = _local_meta_path(croot, cache_key)
 

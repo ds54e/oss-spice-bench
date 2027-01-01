@@ -1,281 +1,339 @@
-"""Offline integration checks for the campaign's failure and resume paths."""
-import io
+# SPDX-License-Identifier: Apache-2.0
+"""Unit tests for osb/4 Core multi-VM merger and AWS VM orchestrator (osb/v04_campaign.py)."""
+
+from __future__ import annotations
+
+import hashlib
 import json
-import math
-from pathlib import Path
+import subprocess
 import tempfile
-import time
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest import mock
 
-import bench as b
-from test_fetch import fixture
+from osb.schema import canonical_json
+from osb.campaign import (
+    _verify_osb4_complete_done,
+    build_osb4_aws_vm_guest_script,
+    launch_osb4_aws_vm,
+    merge_osb4_core_vm_bundles,
+)
+from osb.vm_driver import run_osb4_vm_job
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LINEAGE_PATH = REPO_ROOT / "LINEAGE.toml"
 
 
-class Campaign(unittest.TestCase):
-    def setUp(self):
-        work = tempfile.TemporaryDirectory(dir=".")
-        self.addCleanup(work.cleanup)
-        self.root = Path(work.name).resolve()
-        self.m = fixture()
-        self.decks = self.m["cohorts"]["cohort_a_known"]+self.m["cohorts"]["cohort_b_unseen"]
-        for d in self.decks:
-            d["domain"] = "analog"
-            d["recipe"]["score"] = {"vectors": ["v(x)"]}
-            (self.root/(d["id"]+".sp")).write_text("* model")
-        self.args = SimpleNamespace(inputs=self.root, output=self.root/"first", run_id="x", instance="vm-1",
-                                    manifest=Path("manifest.json"), deadline=time.time()+21000, resume=False,
-                                    cgroup=self.root, s3_prefix="s3://bucket/runs/x/vm-1", selections=[],
-                                    completed=[])
-        self.meta = {
-            "ngspice": dict(version="ngspice-47\nCreation Date: Monday", binary_sha256="a"*64,
-                            osdi_sha256=None),
-            "zams": dict(version="0.61.0", binary_sha256="b"*64, osdi_sha256="c"*64),
-        }
-        self.probe = dict(pointer_chase_ns=1, stream_triad_gbs=1, quick=False)
-        self.mock("bench.assert_swap_zero")
-        self.mock("bench.calibrate", return_value=self.probe)
-        self.mock("bench.fetch.verify_staged")
-        self.mock("bench.version_info", side_effect=lambda sim, directory: self.meta[sim].copy())
-        self.upload = self.mock("bench.upload")
-        self.failures = {}
-        self.process = self.mock("bench.run_analysis", side_effect=self.simulate)
+def _make_synth_core_vm(
+    base_dir: Path,
+    *,
+    campaign_id: str = "camp-ihp-test",
+    suite_id: str = "ihp-core-v0.4",
+    vm_id: str,
+    deck_ids: list[str],
+    roster: list[str] | None = None,
+    canary_fail_engine: str | None = None,
+) -> Path:
+    engines = roster or ["ngspice-47", "ohmic", "electronsim", "zams"]
+    vdir = base_dir / vm_id
+    deck_specs = []
+    for did in deck_ids:
+        dp = base_dir / f"{did}.sp"
+        dp.write_text(f"* {did}\nV1 a 0 1.2\nR1 a 0 1k\n.end\n", encoding="utf-8")
+        deck_specs.append({"deck_id": did, "pdk": "ihp-sg13g2", "deck_path": str(dp), "top_subckt": None})
 
-    def mock(self, name, **kwargs):
-        mock = patch(name, **kwargs)
-        self.addCleanup(mock.stop)
-        return mock.start()
+    def _canary(eid: str):
+        return {"passed": eid != canary_fail_engine}
 
-    def simulate(self, text, sim, analysis, threads, setting, role, *args):
-        deck = text.splitlines()[0]
-        status, solve = self.failures.get((deck, setting, role), (None, 100))
-        timeout = status == "TIMEOUT"
-        reason = "external deadline" if timeout else ("process failed" if status else None)
-        row = dict(steal_pct=0, timed_out=timeout, reference={"timeout_s": 3600 if timeout else 1200},
-                   status=status, reason=reason, exit_code=-9 if status else 0, wall_s=10, solve_s=solve,
-                   argv=[sim], started_at="2026-01-01T00:00:00Z", solver="klu", memory_peak_bytes=2,
-                   maxrss_bytes=1)
-        return row, None if status else {"time": [0., 1.], "v(x)": [0., 1.]}
+    def _exec_factory(dspec):
+        def _exec(eid: str, phase: str, ridx: int):
+            w = {"ngspice-47": 10.0, "ohmic": 8.0, "electronsim": 12.0, "zams": 9.0}[eid]
+            return {"status": "OK", "wall_s": w, "waveform": {"t": [0.0, 1.0], "v": [0.0, 1.2]}}
+        return _exec
 
-    def test_parity_measurements_uploaded_even_for_mos_failure(self):
-        self.mock("bench.check_openmp")
-        def measure(text, sim, analysis, *args, sample_threads):
-            result = {"peak_threads": peak if sample_threads else 0}
-            if analysis == "sim":
-                self.assertEqual(sim, "ngspice")
-                self.assertTrue(sample_threads)
-                self.assertEqual(text.count("sky130_fd_pr__nfet_01v8"), 64)
-                self.assertIn(".tran ", text)
-                return result, {"time": [0., b.verify.PROBE_STOP_S], "i(vd)": [0., -1.]}
-            self.assertFalse(sample_threads)
-            if analysis == "dc":
-                bad = sim == "zams" and "nfet" in text
-                return result, {"axis": [.18*i for i in range(11)]*11, "i(vd)": [2. if bad else 1.]*121}
-            if analysis == "op":
-                return result, {"i(vx)": [1.]}
-            hz = 1e6 if "1meg" in text else 1000
-            return result, {"frequency": [hz], "i(vg)": [1j], "i(vx)": [1+math.tau*hz*1j]}
+    def _cmp_factory(dspec):
+        return lambda a, b: 0.02
 
-        peak = 8
-        self.process.side_effect = measure
-        runner = b.Runner(self.args, self.m)
-        with self.assertRaisesRegex(RuntimeError, "MOS parity failed.*nfet"):
-            runner.run()
-        path = runner.out/"parity.json"
-        self.upload.assert_called_once_with(path, self.args.s3_prefix)
-        data = json.loads(path.read_bytes())
-        self.assertEqual(data["bad"], ["nfet_01v8"])
-        self.assertEqual(data["peak_threads"], 8)
-        self.assertEqual(len(data["measurements"]), 28)
-        self.assertEqual(data["measurements"][0]["values"], [1.]*121)
-        self.assertEqual(b.report_rows(runner.out), [])
-        def passive_bug(text, sim, analysis, *args, **kwargs):
-            result, plot = measure(text, sim, analysis, *args, **kwargs)
-            if analysis == "dc":
-                plot["i(vd)"] = [1.]*121
-            if "res_high_po_0p35" in text and sim == "ngspice" and analysis == "ac":
-                plot["i(vx)"] = [0j]
-            return result, plot
+    run_osb4_vm_job(
+        campaign_id=campaign_id,
+        suite_id=suite_id,
+        vm_id=vm_id,
+        track="core",
+        roster=engines,
+        decks=deck_specs,
+        lineage_path=LINEAGE_PATH,
+        out_dir=vdir,
+        canary_fn=_canary,
+        exec_fn_factory=_exec_factory,
+        compare_fn_factory=_cmp_factory,
+        calib_fn=lambda: 100.0,
+    )
+    return vdir
 
-        self.process.side_effect = passive_bug
-        peak = 9
-        self.assertEqual(b.run_parity(self.m, self.root, runner.guard, self.root, runner.out),
-                         ["res_high_po_0p35"])
-        peak = 1
-        with self.assertRaisesRegex(RuntimeError, "thread mismatch"):
-            runner.run()
 
-    def test_passive_only_quarantines_users_in_asset_and_stimulus(self):
-        family = "res_high_po_0p35"
-        line = "X1 a b c SKY130_FD_PR__"+family.upper()
-        self.mock("bench.run_parity", return_value=[family])
-        first, second, third = (d["id"] for d in self.decks[:3])
-        (self.root/(first+".sp")).write_text(line)
-        self.decks[1]["recipe"]["stimulus"] += "\n"+line
-        (self.root/(third+".sp")).write_text("* "+line)
-        runner = b.Runner(self.args, self.m)
-        runner.run()
-        rows = b.report_rows(runner.out)
-        self.assertEqual({r["deck_id"] for r in rows if r["parity_status"] == "QUARANTINED"},
-                         {first, second})
-        self.assertEqual({d["id"] for d in runner.decks}, {d["id"] for d in self.decks[2:]})
-        self.assertFalse(any(call.args[0].splitlines()[0] in (first, second)
-                             for call in self.process.call_args_list))
-        report = b.render_report_markdown(rows)
-        self.assertIn("N_pass/N_total 1/3", report)
-        self.assertIn("N_pass/N_total 3/3", report)
-        self.assertIn(first+"|QUARANTINED|QUARANTINED", report)
-        self.assertIn(family, report)
-        self.upload.assert_any_call(runner.out/"quarantine.json", self.args.s3_prefix)
+class TestOsb4Campaign(unittest.TestCase):
+    def test_merge_core_vm_bundles_happy_path_and_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            v1 = _make_synth_core_vm(tdir, vm_id="vm-01", deck_ids=["d-alpha", "d-beta"])
+            v2 = _make_synth_core_vm(tdir, vm_id="vm-02", deck_ids=["d-gamma", "d-delta"])
+            out = tdir / "merged"
+            res = merge_osb4_core_vm_bundles(
+                [v1, v2],
+                lineage_path=LINEAGE_PATH,
+                out_dir=out,
+                expected_deck_ids=["d-delta", "d-alpha", "d-gamma", "d-beta"],
+            )
+            cm = res["campaign_manifest"]
+            self.assertEqual(cm["n_vms"], 2)
+            self.assertEqual(cm["n_decks"], 4)
+            self.assertTrue(cm["self_replay_verified"])
+            # Provenance hashes MUST match EACH distinct source VM (never overwritten by last VM!)
+            prov_by_vm = {p["vm_id"]: p for p in cm["source_vms"]}
+            for vid, vdir in [("vm-01", v1), ("vm-02", v2)]:
+                self.assertEqual(
+                    prov_by_vm[vid]["replay_inputs_sha256"],
+                    hashlib.sha256((vdir / "replay_inputs.json").read_bytes()).hexdigest(),
+                )
+                self.assertEqual(
+                    prov_by_vm[vid]["vm_manifest_sha256"],
+                    hashlib.sha256((vdir / "vm_manifest.json").read_bytes()).hexdigest(),
+                )
+            self.assertNotEqual(prov_by_vm["vm-01"]["vm_manifest_sha256"], prov_by_vm["vm-02"]["vm_manifest_sha256"])
+            # Publishing again into non-empty out_dir MUST fail closed
+            with self.assertRaisesRegex(ValueError, "non-empty out_dir"):
+                merge_osb4_core_vm_bundles([v1, v2], lineage_path=LINEAGE_PATH, out_dir=out)
+            rep = json.loads((out / "consensus_report.json").read_text(encoding="utf-8"))
+            self.assertEqual([d["deck_id"] for d in rep["decks"]], ["d-delta", "d-alpha", "d-gamma", "d-beta"])
 
-    def test_admission_failure_never_aborts_or_becomes_smoke(self):
-        self.mock("bench.run_parity", return_value=[])
-        cases = [("TIMEOUT", None), ("CRASH", 3), ("INCONCLUSIVE", 2), (None, None), (None, 601)]
-        for deck, case in zip(self.decks, cases):
-            self.failures[deck["id"], "klu-1e-3", "stage1"] = case
-        runner = b.Runner(self.args, self.m)
-        runner.run()
-        report = b.render_report_markdown(runner.rows)
-        self.assertEqual([d["id"] for d in runner.decks], [d["id"] for d in self.decks[5:]])
-        excluded = [r for r in runner.rows if r.get("reference", {}).get("admission") == "INELIGIBLE"]
-        self.assertEqual(len(excluded), 5)
-        for r in excluded:
-            self.assertNotEqual(r["cohort"], "SMOKE")
-            self.assertTrue(r["reason"])
-            self.assertIn(f"{r['deck_id']} {r['status']} · {r['reason']}", report)
-        self.assertIn("missing 8T solve time", report)
-        self.assertTrue((runner.out/"complete.done").exists())
+    def test_merge_core_vm_bundles_tampering_and_negative_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            v1 = _make_synth_core_vm(tdir, vm_id="vm-01", deck_ids=["d-alpha"])
+            v2_dup_deck = _make_synth_core_vm(tdir, vm_id="vm-02", deck_ids=["d-alpha"])
+            with self.assertRaisesRegex(ValueError, "duplicate deck_id"):
+                merge_osb4_core_vm_bundles([v1, v2_dup_deck], lineage_path=LINEAGE_PATH, out_dir=tdir / "m1")
 
-    def test_reference_timeout_is_unavailable_not_disputed(self):
-        self.mock("bench.run_parity", return_value=[])
-        for d, setting in zip(self.decks, ("ref-a", "ref-b")):
-            self.failures[d["id"], setting, "reference"] = "TIMEOUT", None
-        runner = b.Runner(self.args, self.m)
-        runner.run()
-        failed = [r for r in runner.rows if r["status"] == "TIMEOUT"]
-        self.assertEqual(len(failed), 2)
-        for r in failed:
-            self.assertEqual(r["reference"]["status"], "UNAVAILABLE")
-            self.assertIn("reference unavailable", r["reason"])
-        report = b.render_report_markdown(runner.rows)
-        self.assertIn("DISPUTED 0", report)
-        self.assertIn("N_pass/N_total 1/3", report)
-        self.assertIn("TIMEOUT · reference unavailable (ref-b)", report)
+            with self.assertRaisesRegex(ValueError, "duplicate vm_dir"):
+                merge_osb4_core_vm_bundles([v1, v1], lineage_path=LINEAGE_PATH, out_dir=tdir / "m2")
 
-    def test_fresh_vm_resumes_reference_and_admission_without_replaying_timing(self):
-        self.mock("bench.run_parity", return_value=[])
-        first = b.Runner(self.args, self.m)
-        def interrupt(*args):
-            if args[0].startswith(self.decks[1]["id"]) and args[4] == "ref-b":
-                raise b.Deadline
-            return self.simulate(*args)
-        self.process.side_effect = interrupt
-        with self.assertRaises(b.Deadline):
-            first.run()
-        self.assertFalse((first.out/"complete.done").exists())
-        data, index = {}, {}
-        for call in self.upload.call_args_list:
-            path, prefix = call.args
-            if path.suffix == ".gz" or path.name.startswith("1-"):
-                key = str(path.relative_to(first.out))
-                self.assertEqual(prefix+"/"+path.name, self.args.s3_prefix+"/"+key)
-                index[key] = "https://example.org/"+key
-                data[index[key]] = path.read_bytes()
-        self.assertEqual(len(index), 5)
-        url = "https://example.org/index"
-        data[url] = json.dumps(index).encode()
-        def get(uri, timeout):
-            content = io.BytesIO(data[uri])
-            content.geturl = lambda: uri
-            return content
-        self.mock("bench.urlopen", side_effect=get)
-        self.args.cache_url_file = self.root/"url"
-        self.args.cache_url_file.write_text(url)
-        self.args.output = self.root/"second"
-        self.args.instance = "vm-2"
-        self.args.resume = True
-        self.args.s3_prefix = "s3://bucket/runs/x/vm-2"
-        self.meta["ngspice"].update(version="ngspice-47\nCreation Date: Tuesday", binary_sha256="d"*64)
-        self.meta["zams"]["osdi_sha256"] = b.fetch.sha256("Dockerfile")
-        self.process.reset_mock()
-        self.process.side_effect = self.simulate
-        second = b.Runner(self.args, self.m)
-        second.run()
-        for r in second.rows:
-            if r["simulator"] == "zams":
-                self.assertEqual(r["dockerfile_sha256"], b.fetch.sha256("Dockerfile"))
-                expected = "c"*64 if r["instance"]["id"] == "vm-1" else self.meta["zams"]["osdi_sha256"]
-                self.assertEqual(r["osdi_sha256"], expected)
-            if r["simulator"] == "ngspice":
-                self.assertEqual(r["source_sha256"], self.m["simulators"]["ngspice-47"]["sha256"])
-                self.assertEqual(r["dockerfile_sha256"], b.fetch.sha256("Dockerfile"))
-                original = r["instance"]["id"] == "vm-1"
-                self.assertEqual(r["binary_sha256"], ("a" if original else "d")*64)
-                self.assertIn("Monday" if original else "Tuesday", r["version"])
-        self.assertEqual(sum(r["instance"]["id"] == "vm-1" for r in second.rows), len(index))
-        self.assertEqual(self.process.call_args_list[0].args[4], "ref-b")
-        # The first deck has all three references cached, the second only Ref A.
-        self.assertEqual(sum(c.args[5] == "reference" for c in self.process.call_args_list),
-                         3 * len(self.decks) - 4)
-        self.assertFalse(any(c.args[0].startswith(self.decks[0]["id"]) and
-                             c.args[3:6] == (8, "klu-1e-3", "stage1") for c in self.process.call_args_list))
-        self.assertEqual(second.refs[self.decks[0]["id"]][0]["v(x)"], [0., 1.])
-        self.assertTrue(all(r["instance"]["id"] == "vm-2" for r in second.rows if r["stage"] == 2))
-        self.assertTrue((second.out/"complete.done").is_file())
+            # Source/output overlap MUST fail closed
+            with self.assertRaisesRegex(ValueError, "must not equal source vm_dir"):
+                merge_osb4_core_vm_bundles([v1], lineage_path=LINEAGE_PATH, out_dir=v1)
 
-    def test_restore_rejects_wrong_identity_and_timed_rows(self):
-        runner = b.Runner(self.args, self.m)
-        runner.meta = self.meta
-        runner.meta["ngspice"].update(source_sha256="e"*64, dockerfile_sha256="f"*64)
-        runner.meta["zams"]["dockerfile_sha256"] = b.fetch.sha256("Dockerfile")
-        row = dict(stage=1, run_id="x", manifest_sha256=runner.digest, deck_id="d",
-                   deck_sha256="a"*64, setting="default", threads=8, repeat=0)
-        for sim, bad in (
-                ("ngspice", dict(stage=2)), ("ngspice", dict(manifest_sha256="bad")),
-                ("ngspice", dict(deck_sha256="b"*64)), ("ngspice", dict(run_id="other")),
-                ("ngspice", dict(source_sha256="0"*64)), ("ngspice", dict(dockerfile_sha256="0"*64)),
-                ("zams", dict(binary_sha256="0"*64)), ("zams", dict(dockerfile_sha256="bad")),
-                ("zams", dict(version="0.61.1"))):
-            checkpoint = dict(row, simulator=sim, **runner.meta[sim])
-            checkpoint.update(bad)
-            with self.subTest(sim=sim, bad=bad), patch(
-                    "bench.read_checkpoint", side_effect=[{"1-d.json": "url"}, checkpoint]):
-                with self.assertRaisesRegex(ValueError, "checkpoint"):
-                    runner.restore(self.args.manifest, [{"id": "d", "hash": "a"*64}])
+            v3_canary = _make_synth_core_vm(tdir, vm_id="vm-03", deck_ids=["d-beta"], canary_fail_engine="ohmic")
+            with self.assertRaisesRegex(ValueError, "cross-VM Canary inconsistency"):
+                merge_osb4_core_vm_bundles([v1, v3_canary], lineage_path=LINEAGE_PATH, out_dir=tdir / "m3")
 
-    def test_oversized_track_splits_into_complete_same_host_pairs(self):
-        chosen = {"ngspice": "klu-1e-4", "zams": "cx"}
-        self.assertEqual(b.track_roles(1, chosen, 3), b.ROLES)
-        self.assertEqual(b.track_roles(8, chosen, 5), b.ROLES)
-        self.assertEqual(b.track_roles(1, b.DEFAULTS, 3), (None,))
-        for role in b.ROLES:
-            plan = list(b.stage2_plan("00", b.DEFAULTS, chosen, 3, role))
-            self.assertLess(sum(len(block) for _, block in plan)*1800+120, 21600)
-            self.assertEqual(plan[0][1], plan[1][1][::-1])
-            self.assertEqual({cmd[0] for cmd in plan[0][1]}, set(b.SIMS))
-        self.mock("bench.run_parity", return_value=[])
-        self.args.selections = [f"{n}_klu-1e-3_cx" for n in b.TRACKS]
-        d = self.decks[0]["id"]
-        self.args.completed = [d+"-1-default"]
-        runner = b.Runner(self.args, self.m)
-        runner.run()
-        self.assertTrue((runner.out/(d+"-1-global_qualified.done")).exists())
-        rows = [r for r in runner.rows if r["stage"] == 2 and r["deck_id"] == d and r["threads"] == 1]
-        self.assertEqual(len(rows), 8)
-        self.assertEqual({r["role"] for r in rows}, {"global_qualified"})
-        self.assertEqual({r["simulator"] for r in rows}, set(b.SIMS))
-        self.assertTrue(all(r["reference"]["split_track"] for r in rows))
+            # Tampering vm_manifest Canary status from CANARY_DISQUALIFIED -> ELIGIBLE MUST fail!
+            v3_tampered = _make_synth_core_vm(tdir, vm_id="vm-03t", deck_ids=["d-beta"], canary_fail_engine="ohmic")
+            vm_p = v3_tampered / "vm_manifest.json"
+            vm_obj = json.loads(vm_p.read_text(encoding="utf-8"))
+            vm_obj["canary_gate_statuses"]["ohmic"] = "ELIGIBLE"
+            vm_p.write_text(canonical_json(vm_obj) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "disagrees with canary_audit"):
+                merge_osb4_core_vm_bundles([v1, v3_tampered], lineage_path=LINEAGE_PATH, out_dir=tdir / "m3t")
 
-    def test_deadline_after_noisy_row_already_uploaded_marker(self):
-        runner = b.Runner(self.args, self.m)
-        runner.baseline = self.probe
-        runner.solves["d"] = 100
-        row = dict(deck_id="d", stage=2, threads=8, repeat=1, simulator="zams", setting="default",
-                   steal_pct=2, status="PASS", wall_s=10, timed_out=False, role="default")
-        runner.finish(row, self.probe, self.probe)
-        runner.end = time.monotonic()
-        with self.assertRaises(b.Deadline):
-            runner.guard(1200)
-        self.upload.assert_any_call(runner.out/"noisy.done", self.args.s3_prefix)
-        self.assertFalse((runner.out/"complete.done").exists())
+            # Tampering vm_manifest campaign_id MUST fail!
+            v4_bad_meta = _make_synth_core_vm(tdir, vm_id="vm-04m", deck_ids=["d-gamma"])
+            vm4_p = v4_bad_meta / "vm_manifest.json"
+            vm4_obj = json.loads(vm4_p.read_text(encoding="utf-8"))
+            vm4_obj["campaign_id"] = "forged-campaign"
+            vm4_p.write_text(canonical_json(vm4_obj) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "vm_manifest campaign_id mismatch"):
+                merge_osb4_core_vm_bundles([v1, v4_bad_meta], lineage_path=LINEAGE_PATH, out_dir=tdir / "m4m")
+
+            # Cross-VM static_audit laundering (removing VM B's static_audit from VM B) MUST fail per-VM replay!
+            v5_launder = _make_synth_core_vm(tdir, vm_id="vm-05l", deck_ids=["d-delta"])
+            ri5_p = v5_launder / "replay_inputs.json"
+            ri5_obj = json.loads(ri5_p.read_text(encoding="utf-8"))
+            ri5_obj["static_audit_records"] = []
+            ri5_bytes = (canonical_json(ri5_obj) + "\n").encode("utf-8")
+            ri5_p.write_bytes(ri5_bytes)
+            vm5_p = v5_launder / "vm_manifest.json"
+            vm5_obj = json.loads(vm5_p.read_text(encoding="utf-8"))
+            vm5_obj["artifacts_sha256"]["replay_inputs.json"] = hashlib.sha256(ri5_bytes).hexdigest()
+            vm5_p.write_text(canonical_json(vm5_obj) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "static_audit_records"):
+                merge_osb4_core_vm_bundles([v1, v5_launder], lineage_path=LINEAGE_PATH, out_dir=tdir / "m5l")
+
+    def test_verify_complete_done_rejects_missing_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            # 5-field complete.done with ZERO artifacts MUST fail!
+            (tdir / "complete.done").write_text(
+                json.dumps({
+                    "schema_version": "osb/4",
+                    "campaign_id": "c1",
+                    "suite_id": "ihp-core-v0.4",
+                    "vm_id": "vm-01",
+                    "track": "core",
+                    "phase_role": "ALL_PHASES_INTERLEAVED",
+                    "vm_manifest_sha256": "0" * 64,
+                }),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "missing vm_manifest.json"):
+                _verify_osb4_complete_done(
+                    tdir,
+                    campaign_id="c1",
+                    suite_id="ihp-core-v0.4",
+                    vm_id="vm-01",
+                    track="core",
+                    phase_role="ALL_PHASES_INTERLEAVED",
+                )
+
+            # Real VM-A artifacts paired with a complete.done claiming VM-B MUST fail!
+            v1 = _make_synth_core_vm(tdir, vm_id="vm-a", deck_ids=["d-alpha"])
+            (v1 / "complete.done").write_text(
+                json.dumps({
+                    "schema_version": "osb/4",
+                    "campaign_id": "camp-ihp-test",
+                    "suite_id": "ihp-core-v0.4",
+                    "vm_id": "vm-b",
+                    "track": "core",
+                    "phase_role": "ALL_PHASES_INTERLEAVED",
+                    "vm_manifest_sha256": hashlib.sha256((v1 / "vm_manifest.json").read_bytes()).hexdigest(),
+                }),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "vm_manifest vm_id mismatch"):
+                _verify_osb4_complete_done(
+                    v1,
+                    campaign_id="camp-ihp-test",
+                    suite_id="ihp-core-v0.4",
+                    vm_id="vm-b",
+                    track="core",
+                    phase_role="ALL_PHASES_INTERLEAVED",
+                )
+
+    def test_aws_guest_script_syntax_cache_modes_and_dry_run(self) -> None:
+        commit = "103683ebbd2c1fa795d8445d660a62d50275fb73"
+        for suite_id, manifest_rel, track, role, engines, decks in [
+            (
+                "ihp-core-v0.4",
+                "suites/ihp-core-v0.4/manifest.json",
+                "core",
+                "ALL_PHASES_INTERLEAVED",
+                ["ngspice-47", "ohmic", "electronsim", "zams"],
+                ["ihp-oa-gnss-lna-rc-pex", "ihp-433-qpsk-dac-rc-pex"],
+            ),
+            (
+                "sky130-large-v0.4",
+                "suites/sky130-large-v0.4/manifest.json",
+                "large",
+                "PHASE_A_REFERENCE",
+                ["ngspice-47", "sumac", "ohmic", "neospice", "xyce", "sansho", "zams"],
+                ["sky-vga-core-12t-rc-pex"],
+            ),
+        ]:
+            script = build_osb4_aws_vm_guest_script(
+                campaign_id=f"dry-{suite_id}",
+                suite_id=suite_id,
+                manifest_rel=manifest_rel,
+                vm_id="vm-01",
+                track=track,
+                phase_role=role,
+                engines=engines,
+                decks=decks,
+                expected_commit=commit,
+            )
+            subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+            self.assertIn("python3 -m osb run-vm", script)
+            self.assertIn("--pdk-stage-dir /work/inputs/pdk_stage", script)
+            self.assertIn("ensure_engine_image", script)
+            self.assertIn("<<'PYEOF'", script)
+            self.assertIn("trap 'sudo chown -R ubuntu:ubuntu /work/out", script)
+
+            with tempfile.TemporaryDirectory() as tmp:
+                tdir = Path(tmp)
+                res = launch_osb4_aws_vm(
+                    aws_profile="zams-bench",
+                    project_tag="zams-bench",
+                    ami="ami-0123456789abcdef0",
+                    subnet="subnet-0123456789abcdef0",
+                    security_group="sg-0123456789abcdef0",
+                    key_name="zams-bench-tokyo",
+                    ssh_key=tdir / "fake.key",
+                    ledger_path=tdir / "ledger.json",
+                    campaign_id=f"dry-{suite_id}",
+                    suite_id=suite_id,
+                    manifest_rel=manifest_rel,
+                    vm_id="vm-01",
+                    track=track,
+                    phase_role=role,
+                    engines=engines,
+                    decks=decks,
+                    watchdog_hours=5,
+                    expected_commit=commit,
+                    out_dir=tdir / "out",
+                    dry_run=True,
+                )
+                self.assertTrue(res["dry_run"])
+                self.assertEqual(res["suite_id"], suite_id)
+                self.assertEqual(res["instance_type"], "m8a.2xlarge")
+
+        # Must fail closed on s3-rw without iam_instance_profile / keyring, manifest traversal, or v0.3 suite!
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "requires iam_instance_profile"):
+                launch_osb4_aws_vm(
+                    aws_profile="zams-bench", project_tag="zams-bench", ami="ami-1", subnet="sub-1",
+                    security_group="sg-1", key_name="k", ssh_key=tdir / "k.pem", ledger_path=tdir / "l.json",
+                    campaign_id="c1", suite_id="ihp-core-v0.4", manifest_rel="suites/ihp-core-v0.4/manifest.json",
+                    vm_id="vm-01", track="core", phase_role="ALL_PHASES_INTERLEAVED",
+                    engines=["zams"], decks=["ihp-oa-gnss-lna-rc-pex"], watchdog_hours=2,
+                    expected_commit=commit,
+                    out_dir=tdir / "out", cache_mode="s3-rw", s3_cache_bucket="my-bucket", dry_run=True,
+                )
+            with self.assertRaisesRegex(ValueError, "path traversal"):
+                build_osb4_aws_vm_guest_script(
+                    campaign_id="c1", suite_id="ihp-core-v0.4", manifest_rel="../etc/passwd",
+                    vm_id="vm-01", track="core", phase_role="ALL_PHASES_INTERLEAVED",
+                    engines=["zams"], decks=["ihp-oa-gnss-lna-rc-pex"],
+                    expected_commit=commit,
+                )
+
+    def test_launch_aws_vm_failure_path_terminates_all_leaked_instances(self) -> None:
+        """Mocked non-dry-run test: lost launch response MUST find and terminate all token instances & check leftovers."""
+        commit = "103683ebbd2c1fa795d8445d660a62d50275fb73"
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            key = tdir / "k.pem"
+            key.write_text("fake-key")
+            terminated: list[list[str]] = []
+
+            def _fake_run(cmd, *args, **kwargs):
+                if isinstance(cmd, list) and "terminate-instances" in cmd:
+                    terminated.append(cmd)
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                if isinstance(cmd, list) and cmd[:2] == ["bash", "-n"]:
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with (
+                mock.patch("osb.campaign.verify_commit_on_origin"),
+                mock.patch("osb.campaign.wait_for_zero_instances"),
+                mock.patch("osb.campaign._aws", side_effect=RuntimeError("network timeout")),
+                mock.patch("osb.campaign.find_instances_by_client_token", return_value=["i-aaa", "i-bbb"]),
+                mock.patch("osb.campaign.check_leftovers", return_value={"instances": [], "volumes": []}),
+                mock.patch("osb.campaign.subprocess.run", side_effect=_fake_run),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "run-instances failed"):
+                    launch_osb4_aws_vm(
+                        aws_profile="zams-bench", project_tag="zams-bench", ami="ami-1", subnet="sub-1",
+                        security_group="sg-1", key_name="k", ssh_key=key, ledger_path=tdir / "ledger.json",
+                        campaign_id="c-fail", suite_id="ihp-core-v0.4",
+                        manifest_rel="suites/ihp-core-v0.4/manifest.json",
+                        vm_id="vm-01", track="core", phase_role="ALL_PHASES_INTERLEAVED",
+                        engines=["zams"], decks=["ihp-oa-gnss-lna-rc-pex"], watchdog_hours=2,
+                        expected_commit=commit,
+                        out_dir=tdir / "out", dry_run=False,
+                    )
+                self.assertEqual(len(terminated), 1)
+                self.assertIn("i-aaa", terminated[0])
+                self.assertIn("i-bbb", terminated[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
