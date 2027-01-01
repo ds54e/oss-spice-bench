@@ -748,6 +748,33 @@ class TestOSB3Core(unittest.TestCase):
             self.assertIn("`d-stat`", md)
             self.assertIn("29.00%", md)
 
+    def test_real_v03_frozen_suite_manifest_and_admission_audit_byte_exact(self):
+        from osb.audit import render_admission_audit, verify_manifest_matches_locked_evidence
+        from osb.schema import load_oracle_registry_with_raw
+        repo_root = Path(__file__).resolve().parent.parent
+        suite = repo_root / "suites/sky130-core-v0.3"
+        m_path = suite / "manifest.json"
+        p1_path = suite / "phase1_evidence.jsonl"
+        audit_path = suite / "ADMISSION_AUDIT.md"
+        if not (m_path.is_file() and p1_path.is_file() and audit_path.is_file()):
+            return
+        m = strict_json_loads(m_path.read_text(encoding="utf-8"))
+        adm = verify_manifest_matches_locked_evidence(
+            m,
+            ledger_path=suite / "candidate_ledger.jsonl",
+            phase1_path=p1_path,
+            oracle_registry_path=suite / "oracle_versions.toml",
+        )
+        self.assertEqual(m["locked_candidate_count"], 15)
+        self.assertEqual(m["admitted_count"], 6)
+        self.assertFalse(m["reduced_size"])
+        _, raw, _ = load_oracle_registry_with_raw(suite / "oracle_versions.toml")
+        entries = load_ledger_with_phase1(suite / "candidate_ledger.jsonl", p1_path, suite / "oracle_versions.toml")
+        expected_audit = render_admission_audit(
+            entries, adm, raw, lock_ref=m["lock_ref"], lock_commit=m["lock_commit"],
+        )
+        self.assertEqual(audit_path.read_bytes(), expected_audit.encode("utf-8"))
+
     def test_m8a_budget_guards_guest_script_and_mocked_aws_teardown(self):
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
