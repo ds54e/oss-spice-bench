@@ -216,12 +216,17 @@ def replay_osb4_campaign(
             elif drun is not None:
                 non_dedup_inputs[eid] = drun
 
-        default_scored = score_phase_c_against_consensus(
-            cons,
-            lineage_reg,
-            non_dedup_inputs,
-            roster=clean_roster,
-            pass_threshold=CONTESTANT_PASS_THRESHOLD,
+        non_dedup_roster = [e for e in clean_roster if e not in dedup_engines]
+        default_scored = (
+            score_phase_c_against_consensus(
+                cons,
+                lineage_reg,
+                non_dedup_inputs,
+                roster=non_dedup_roster,
+                pass_threshold=CONTESTANT_PASS_THRESHOLD,
+            )
+            if non_dedup_roster
+            else {"rows": {}}
         )
         default_rows: dict[str, dict[str, Any]] = {}
         for eid in clean_roster:

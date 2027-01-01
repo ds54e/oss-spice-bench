@@ -75,6 +75,8 @@ def run_osb4_deck_pipeline(
     assert_osb4_suite_allowed(suite_id)
     roster = sorted(set(engines))
     require(len(roster) > 0, "engines roster must be non-empty")
+    for eid in roster:
+        require("|" not in eid, f"engine ID must not contain '|': {eid!r}")
     dedup_map = default_same_as_recommended or {}
     reg_engines = lineage_registry["engines"]
     pdk_norm = pdk.strip().lower()
@@ -165,22 +167,45 @@ def run_osb4_deck_pipeline(
             drift = None
             if calib_fn is None:
                 block_ok = True
+                rec_before, rec_after = None, None
             elif _is_valid_pos(c_before) and _is_valid_pos(c_after):
                 drift = abs(float(c_after) - float(c_before)) / float(c_before)
                 block_ok = drift <= MAX_CALIB_DRIFT_FRAC
+                rec_before, rec_after = float(c_before), float(c_after)
             else:
-                # Fail-closed: None / NaN / <= 0 from calib_fn is ALWAYS a rejected block!
+                # Fail-closed: None / NaN / <= 0 on either side invalidates the block symmetrically with v04_replay!
                 block_ok = False
+                rec_before, rec_after = None, None
             calib_blocks.append({
                 "attempt": attempts,
-                "before": c_before if _is_valid_pos(c_before) else None,
-                "after": c_after if _is_valid_pos(c_after) else None,
+                "before": rec_before,
+                "after": rec_after,
                 "drift_frac": round(drift, 5) if drift is not None else None,
                 "accepted": block_ok,
             })
             phase_c_history = hist
             if block_ok or attempts > max_calib_retries:
                 break
+    elif calib_fn is not None:
+        # All engines disqualified/unsupported: still record a single host calib probe so replay_inputs
+        # has a valid non-empty calib_blocks audit trail (matches v04_replay fail-closed invariant).
+        c_val = calib_fn()
+        if _is_valid_pos(c_val):
+            calib_blocks.append({
+                "attempt": 1,
+                "before": float(c_val),
+                "after": float(c_val),
+                "drift_frac": 0.0,
+                "accepted": True,
+            })
+        else:
+            calib_blocks.append({
+                "attempt": 1,
+                "before": None,
+                "after": None,
+                "drift_frac": None,
+                "accepted": False,
+            })
 
     host_unstable = bool(calib_blocks and not calib_blocks[-1]["accepted"])
 
@@ -259,13 +284,60 @@ def run_osb4_deck_pipeline(
             r["relative_to_median_pass_lineage"] = None
 
     # Phase B: DEFAULT 1-shot baseline (deduplicated cleanly if identical to RECOMMENDED)
-    default_rows: dict[str, dict[str, Any]] = {}
+    # Uses the exact same score_phase_c_against_consensus() path as v04_replay.py so live
+    # execution and deterministic replay are 100% mechanically identical!
+    default_runs_raw: dict[str, dict[str, Any]] = {}
+    non_dedup_inputs: dict[str, dict[str, Any]] = {}
+    dedup_engines: set[str] = set()
     for eid in roster:
         disp = consensus["engine_dispositions"][eid]
         if disp["gate_status"] in DISQUALIFYING_GATE_STATUSES:
-            default_rows[eid] = {"verdict": disp["gate_status"], "deduplicated": False, "wall_s": None}
+            raw_entry = {"gate_status": disp["gate_status"], "status": "SKIPPED_DISQUALIFIED"}
+            default_runs_raw[eid] = raw_entry
+            non_dedup_inputs[eid] = raw_entry
             continue
         if dedup_map.get(eid, False):
+            default_runs_raw[eid] = {"deduplicated": True}
+            dedup_engines.add(eid)
+            continue
+        dr = exec_fn(eid, "DEFAULT", 0)
+        dst = str(dr.get("status", "CRASH"))
+        dwf = dr.get("waveform")
+        raw_dw = dr.get("wall_s")
+        valid_dw = float(raw_dw) if _is_valid_pos(raw_dw) else None
+        if dst in CONVERGED_RUN_STATUSES and dwf is None:
+            dst = "MISSING_WAVEFORM"
+        d_per_lin_q: dict[str, float] | None = None
+        if dst in CONVERGED_RUN_STATUSES and dwf is not None and cons_lineage_wfs:
+            d_per_lin_q = {}
+            for lin, wfs in cons_lineage_wfs.items():
+                if wfs:
+                    qs = [_checked_compare(compare_fn, dwf, ref_wf, ctx=f"phaseB:{eid}-{lin}") for ref_wf in wfs]
+                    d_per_lin_q[lin] = max(qs)
+        raw_entry = {
+            "gate_status": "ELIGIBLE",
+            "status": dst,
+            "wall_s": valid_dw,
+            "q_vs_consensus_lineages": d_per_lin_q,
+        }
+        default_runs_raw[eid] = raw_entry
+        non_dedup_inputs[eid] = raw_entry
+
+    non_dedup_roster = [e for e in roster if e not in dedup_engines]
+    default_scored = (
+        score_phase_c_against_consensus(
+            consensus,
+            lineage_registry,
+            non_dedup_inputs,
+            roster=non_dedup_roster,
+            pass_threshold=CONTESTANT_PASS_THRESHOLD,
+        )
+        if non_dedup_roster
+        else {"rows": {}}
+    )
+    default_rows: dict[str, dict[str, Any]] = {}
+    for eid in roster:
+        if eid in dedup_engines:
             rc_row = phase_c_scored["rows"][eid]
             default_rows[eid] = {
                 "verdict": rc_row["verdict"],
@@ -273,36 +345,26 @@ def run_osb4_deck_pipeline(
                 "wall_s": rc_row["wall_s"],
                 "max_q_vs_consensus": rc_row["max_q_vs_consensus"],
             }
-            continue
-        dr = exec_fn(eid, "DEFAULT", 0)
-        dst = str(dr.get("status", "CRASH"))
-        dwf = dr.get("waveform")
-        raw_dw = dr.get("wall_s")
-        valid_dw = float(raw_dw) if _is_valid_pos(raw_dw) else None
-        d_max_q: float | None = None
-        if dst in CONVERGED_RUN_STATUSES and dwf is not None and cons_lineage_wfs:
-            all_qs = [
-                _checked_compare(compare_fn, dwf, ref_wf, ctx=f"phaseB:{eid}-{lin}")
-                for lin, wfs in cons_lineage_wfs.items()
-                for ref_wf in wfs
-            ]
-            d_max_q = max(all_qs) if all_qs else None
-        if dst not in CONVERGED_RUN_STATUSES:
-            d_verdict = dst
-        elif consensus["quorum_tier"] not in ("STRONG_CONSENSUS", "PROVISIONAL_CONSENSUS"):
-            d_verdict = "UNSCORED_NO_CONSENSUS"
-        elif d_max_q is None:
-            d_verdict = "MISSING_WAVEFORM_COMPARE"
-        elif d_max_q <= CONTESTANT_PASS_THRESHOLD:
-            d_verdict = "PASS" if consensus["quorum_tier"] == "STRONG_CONSENSUS" else "PASS_PROVISIONAL"
         else:
-            d_verdict = "WRONG_ANSWER"
-        default_rows[eid] = {
-            "verdict": d_verdict,
-            "deduplicated": False,
-            "wall_s": valid_dw,
-            "max_q_vs_consensus": d_max_q,
-        }
+            dr_row = default_scored["rows"][eid]
+            default_rows[eid] = {
+                "verdict": dr_row["verdict"],
+                "deduplicated": False,
+                "wall_s": dr_row["wall_s"],
+                "max_q_vs_consensus": dr_row["max_q_vs_consensus"],
+            }
+
+    replay_deck_input = {
+        "deck_id": deck_id,
+        "pdk": pdk_norm,
+        "mandatory_self_conv": bool(mandatory_self_conv),
+        "calib_blocks": calib_blocks,
+        "host_unstable": host_unstable,
+        "ref_runs": ref_runs,
+        "pairwise_q": {f"{a}|{b}": q for (a, b), q in sorted(pairwise_q.items())},
+        "phase_c_runs": phase_c_inputs,
+        "default_runs": default_runs_raw,
+    }
 
     return {
         "schema_version": OSB4_CONSENSUS_SCHEMA,
@@ -317,6 +379,7 @@ def run_osb4_deck_pipeline(
         "consensus": consensus,
         "phase_c_scored": phase_c_scored,
         "default_rows": default_rows,
+        "replay_deck_input": replay_deck_input,
     }
 
 
