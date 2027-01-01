@@ -174,8 +174,8 @@ class TestOsb4Adapters(unittest.TestCase):
 
     def test_zams_and_ngspice_multi_osdi_expansion(self) -> None:
         cfg = tomllib.loads((REPO_ROOT / "simulators/zams/adapter.toml").read_text(encoding="utf-8"))
-        self.assertEqual(cfg["pinned_tag"], "v0.79.0")
-        self.assertEqual(cfg["pinned_commit"], "37edf22cad65f1d09846cc49d39d0a524c5325b2")
+        self.assertEqual(cfg["pinned_tag"], "v0.80.0")
+        self.assertEqual(cfg["pinned_commit"], "a86b59b8100723a09355a84ae586c4a51886a7e1")
         zmod = _load_script_module(REPO_ROOT / "simulators/zams/run", "adapter_zams_v04")
         self.assertEqual(zmod._expand_osdi_args([]), [zmod.DEFAULT_OSDI])
         self.assertEqual(

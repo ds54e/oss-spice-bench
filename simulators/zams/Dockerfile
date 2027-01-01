@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# v0.4 Zams container recipe (v0.79.0 All-Native source build + uniform gcc-14 OSDI).
+# v0.4 Zams container recipe (v0.80.0 All-Native source build + uniform gcc-14 OSDI).
 # Reproducibly builds Zams from 40-char tag commit with -C target-cpu=native and builds
 # ECL-2.0 bsim4_ecl.osdi (--march native) using gcc-14 from SHA-256-pinned sources.
 FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
@@ -16,8 +16,8 @@ ARG RUST_VERSION=1.101.0
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}" --profile minimal
 
-ARG ZAMS_TAG=v0.79.0
-ARG ZAMS_COMMIT=37edf22cad65f1d09846cc49d39d0a524c5325b2
+ARG ZAMS_TAG=v0.80.0
+ARG ZAMS_COMMIT=a86b59b8100723a09355a84ae586c4a51886a7e1
 WORKDIR /build
 RUN git init -q zams-src \
     && git -C zams-src -c fetch.fsckObjects=true fetch --depth=1 --no-tags https://github.com/ds54e/zams.git "${ZAMS_COMMIT}" \
