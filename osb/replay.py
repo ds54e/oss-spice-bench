@@ -33,6 +33,7 @@ from .static_audit import STATIC_DISPOSITIONS, render_static_audit_md
 from .exec import (
     MAX_CALIB_DRIFT_FRAC,
     compute_identical_pass_pairwise_matrix,
+    evaluate_calib_block,
     render_osb4_summary_md,
 )
 
@@ -59,32 +60,22 @@ def _parse_pairwise_q_json(raw_map: dict[str, Any]) -> dict[tuple[str, str], flo
 def _recompute_calib_and_host_unstable(calib_blocks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
     """Recompute block acceptance & host_unstable strictly from raw calib probe before/after readings.
 
-    Fail-closed: `calib_blocks` MUST be a non-empty list (missing/empty cannot silently pass as STABLE!).
+    Fail-closed:
+      - `calib_blocks` MUST be a non-empty list (missing/empty cannot silently pass as STABLE!).
+      - Forbids mixing `calib_version: 3` structured blocks and legacy scalar blocks within one deck.
+      - Recomputes v3 medians, symmetric drifts, and acceptance purely from raw sample arrays.
     """
     require(isinstance(calib_blocks, list) and len(calib_blocks) > 0, "calib_blocks must be a non-empty list")
     recomputed: list[dict[str, Any]] = []
+    seen_modes: set[str] = set()
     for idx, blk in enumerate(calib_blocks, start=1):
         require(isinstance(blk, dict), f"calib_blocks[{idx - 1}] must be object")
         before = blk.get("before")
         after = blk.get("after")
-        if _is_valid_pos(before) and _is_valid_pos(after):
-            drift = abs(float(after) - float(before)) / float(before)
-            accepted = drift <= MAX_CALIB_DRIFT_FRAC
-            recomputed.append({
-                "attempt": idx,
-                "before": float(before),
-                "after": float(after),
-                "drift_frac": round(drift, 5),
-                "accepted": accepted,
-            })
-        else:
-            recomputed.append({
-                "attempt": idx,
-                "before": None,
-                "after": None,
-                "drift_frac": None,
-                "accepted": False,
-            })
+        is_v3 = blk.get("calib_version") == 3 or isinstance(before, dict) or isinstance(after, dict)
+        seen_modes.add("v3" if is_v3 else "v2")
+        require(len(seen_modes) == 1, "calib_blocks cannot mix calib_version=3 and legacy scalar blocks")
+        recomputed.append(evaluate_calib_block(before, after, attempt=idx, allow_quick=False))
     host_unstable = bool(recomputed and not recomputed[-1]["accepted"])
     return recomputed, host_unstable
 

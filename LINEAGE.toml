@@ -12,7 +12,7 @@
 #   explicitly via model_backends + binary SHA rather than conflated with model independence.
 
 schema_version = "osb/4"
-lineage_version = "2027-01-01-r3"
+lineage_version = "2027-01-02-r1"
 
 [engines.ngspice-47]
 solver_lineage = "ucb-spice3-c"
@@ -46,7 +46,7 @@ sky130 = "xyce-bsim4-cpp"
 solver_lineage = "ohmic"
 spdx_license = "Apache-2.0"
 upstream_repo = "https://github.com/CyberdyneCorp/ohmic"
-pinned_tag = "0.3.0-head"
+pinned_tag = "v0.4.0"
 rationale = "Independent external SPICE engine with native .hdl Verilog-A path; zero shared code with Zams."
 [engines.ohmic.model_backends]
 sky130 = "ohmic-bsim4"

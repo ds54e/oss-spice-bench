@@ -36,7 +36,10 @@ from .consensus import (
 )
 from .schema import assert_clean_public_text, require
 
-MAX_CALIB_DRIFT_FRAC = 0.05  # Reject & retry Phase C block once if independent probe drifts > 5%
+MAX_CALIB_DRIFT_FRAC = 0.05  # Legacy v2 scalar drift ceiling (5%)
+CALIB_V3_POLICY_ID = "osb4-calib-v3-cpu5-bw10"
+MAX_CALIB_CPU_DRIFT_FRAC = 0.05  # v3 CPU compute drift ceiling (5%, symmetric max/min - 1)
+MAX_CALIB_BW_DRIFT_FRAC = 0.10  # v3 STREAM triad bandwidth drift ceiling (10%, symmetric max/min - 1)
 
 
 def _is_valid_pos(v: Any) -> bool:
@@ -45,6 +48,128 @@ def _is_valid_pos(v: Any) -> bool:
 
 def _is_valid_nonneg(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0.0
+
+
+def _symmetric_drift(a: float, b: float) -> float:
+    lo = min(a, b)
+    hi = max(a, b)
+    return (hi / lo) - 1.0
+
+
+def _extract_v3_probe_medians(probe: Any, *, allow_quick: bool = False) -> tuple[int, float, float, int] | None:
+    """Validate a raw calib_version=3 probe dict and recompute (pinned_cpu, cpu_med, bw_med, n_samples)."""
+    if not isinstance(probe, dict):
+        return None
+    if probe.get("calib_version") != 3 or isinstance(probe.get("calib_version"), bool):
+        return None
+    q_flag = probe.get("quick")
+    if not isinstance(q_flag, bool) or (q_flag and not allow_quick):
+        return None
+    cpu_id = probe.get("pinned_cpu")
+    if not isinstance(cpu_id, int) or isinstance(cpu_id, bool) or cpu_id < 0:
+        return None
+    cpu_s = probe.get("cpu_samples_ns")
+    bw_s = probe.get("triad_samples_gbs")
+    if (
+        not isinstance(cpu_s, list)
+        or not isinstance(bw_s, list)
+        or len(cpu_s) == 0
+        or len(cpu_s) != len(bw_s)
+    ):
+        return None
+    if not all(_is_valid_pos(x) for x in cpu_s) or not all(_is_valid_pos(x) for x in bw_s):
+        return None
+    cpu_med = float(statistics.median(float(x) for x in cpu_s))
+    bw_med = float(statistics.median(float(x) for x in bw_s))
+    if not (_is_valid_pos(cpu_med) and _is_valid_pos(bw_med)):
+        return None
+    return cpu_id, cpu_med, bw_med, len(cpu_s)
+
+
+def evaluate_calib_block(
+    before: Any,
+    after: Any,
+    *,
+    attempt: int,
+    allow_quick: bool = False,
+) -> dict[str, Any]:
+    """Pure, fail-closed host calibration block evaluator shared by Core, Large, and Replay.
+
+    Supports both:
+      - `calib_version: 3` structured probe dicts (`cpu_compute_ns <= 5%` AND `stream_triad_gbs <= 10%`,
+        symmetric `max/min - 1`, recomputed strictly from raw sample arrays, matching `pinned_cpu`).
+      - Legacy v2 scalar probes (`abs(after - before) / before <= 5%`) for historical replay & unit tests.
+    """
+    if isinstance(before, dict) or isinstance(after, dict):
+        b_info = _extract_v3_probe_medians(before, allow_quick=allow_quick)
+        a_info = _extract_v3_probe_medians(after, allow_quick=allow_quick)
+        if b_info is None or a_info is None:
+            return {
+                "attempt": attempt,
+                "calib_version": 3,
+                "policy_id": CALIB_V3_POLICY_ID,
+                "before": before if isinstance(before, dict) else None,
+                "after": after if isinstance(after, dict) else None,
+                "cpu_drift_frac": None,
+                "bw_drift_frac": None,
+                "drift_frac": None,
+                "failed_metrics": ["invalid_probe"],
+                "accepted": False,
+            }
+        b_cpu, b_cpu_med, b_bw_med, b_n = b_info
+        a_cpu, a_cpu_med, a_bw_med, a_n = a_info
+        if b_cpu != a_cpu or b_n != a_n:
+            fail_reason = "pinned_cpu_mismatch" if b_cpu != a_cpu else "sample_count_mismatch"
+            return {
+                "attempt": attempt,
+                "calib_version": 3,
+                "policy_id": CALIB_V3_POLICY_ID,
+                "before": before,
+                "after": after,
+                "cpu_drift_frac": None,
+                "bw_drift_frac": None,
+                "drift_frac": None,
+                "failed_metrics": [fail_reason],
+                "accepted": False,
+            }
+        cpu_drift = _symmetric_drift(b_cpu_med, a_cpu_med)
+        bw_drift = _symmetric_drift(b_bw_med, a_bw_med)
+        failed: list[str] = []
+        if cpu_drift > MAX_CALIB_CPU_DRIFT_FRAC:
+            failed.append("cpu_compute_ns")
+        if bw_drift > MAX_CALIB_BW_DRIFT_FRAC:
+            failed.append("stream_triad_gbs")
+        accepted = len(failed) == 0
+        return {
+            "attempt": attempt,
+            "calib_version": 3,
+            "policy_id": CALIB_V3_POLICY_ID,
+            "before": before,
+            "after": after,
+            "cpu_drift_frac": round(cpu_drift, 5),
+            "bw_drift_frac": round(bw_drift, 5),
+            "drift_frac": round(max(cpu_drift, bw_drift), 5),
+            "failed_metrics": failed,
+            "accepted": accepted,
+        }
+
+    # Legacy v2 scalar path
+    if _is_valid_pos(before) and _is_valid_pos(after):
+        drift = abs(float(after) - float(before)) / float(before)
+        return {
+            "attempt": attempt,
+            "before": float(before),
+            "after": float(after),
+            "drift_frac": round(drift, 5),
+            "accepted": drift <= MAX_CALIB_DRIFT_FRAC,
+        }
+    return {
+        "attempt": attempt,
+        "before": None,
+        "after": None,
+        "drift_frac": None,
+        "accepted": False,
+    }
 
 
 def _checked_compare(compare_fn: Callable[[Any, Any], float], wf_a: Any, wf_b: Any, *, ctx: str) -> float:
@@ -164,48 +289,25 @@ def run_osb4_deck_pipeline(
                 rots, run_fn=lambda eid, ridx: exec_fn(eid, "RECOMMENDED", ridx)
             )
             c_after = calib_fn() if calib_fn is not None else None
-            drift = None
             if calib_fn is None:
-                block_ok = True
-                rec_before, rec_after = None, None
-            elif _is_valid_pos(c_before) and _is_valid_pos(c_after):
-                drift = abs(float(c_after) - float(c_before)) / float(c_before)
-                block_ok = drift <= MAX_CALIB_DRIFT_FRAC
-                rec_before, rec_after = float(c_before), float(c_after)
+                blk = {
+                    "attempt": attempts,
+                    "before": None,
+                    "after": None,
+                    "drift_frac": None,
+                    "accepted": True,
+                }
             else:
-                # Fail-closed: None / NaN / <= 0 on either side invalidates the block symmetrically with v04_replay!
-                block_ok = False
-                rec_before, rec_after = None, None
-            calib_blocks.append({
-                "attempt": attempts,
-                "before": rec_before,
-                "after": rec_after,
-                "drift_frac": round(drift, 5) if drift is not None else None,
-                "accepted": block_ok,
-            })
+                blk = evaluate_calib_block(c_before, c_after, attempt=attempts)
+            calib_blocks.append(blk)
             phase_c_history = hist
-            if block_ok or attempts > max_calib_retries:
+            if blk["accepted"] or attempts > max_calib_retries:
                 break
     elif calib_fn is not None:
         # All engines disqualified/unsupported: still record a single host calib probe so replay_inputs
-        # has a valid non-empty calib_blocks audit trail (matches v04_replay fail-closed invariant).
+        # has a valid non-empty calib_blocks audit trail (matches replay fail-closed invariant).
         c_val = calib_fn()
-        if _is_valid_pos(c_val):
-            calib_blocks.append({
-                "attempt": 1,
-                "before": float(c_val),
-                "after": float(c_val),
-                "drift_frac": 0.0,
-                "accepted": True,
-            })
-        else:
-            calib_blocks.append({
-                "attempt": 1,
-                "before": None,
-                "after": None,
-                "drift_frac": None,
-                "accepted": False,
-            })
+        calib_blocks.append(evaluate_calib_block(c_val, c_val, attempt=1))
 
     host_unstable = bool(calib_blocks and not calib_blocks[-1]["accepted"])
 
@@ -493,12 +595,19 @@ def render_osb4_summary_md(
     if strong_unstable:
         lines += [
             "",
-            "### Excluded `HOST_UNSTABLE` Decks (Persistent Calibration Drift > 5% — Omitted from Timing Aggregates)",
+            "### Excluded `HOST_UNSTABLE` Decks (Persistent Calibration Drift — Omitted from Timing Aggregates)",
             "",
         ]
         for d in sorted(strong_unstable, key=lambda x: x["deck_id"]):
             last_b = d["calib_blocks"][-1] if d.get("calib_blocks") else {}
-            lines.append(f"- `{d['deck_id']}`: `HOST_UNSTABLE` (last probe drift={last_b.get('drift_frac')})")
+            if last_b.get("calib_version") == 3:
+                lines.append(
+                    f"- `{d['deck_id']}`: `HOST_UNSTABLE` "
+                    f"(cpu_drift={last_b.get('cpu_drift_frac')}, bw_drift={last_b.get('bw_drift_frac')}, "
+                    f"failed={last_b.get('failed_metrics')})"
+                )
+            else:
+                lines.append(f"- `{d['deck_id']}`: `HOST_UNSTABLE` (last probe drift={last_b.get('drift_frac')})")
 
     if provisional:
         lines += [

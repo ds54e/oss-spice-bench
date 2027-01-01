@@ -47,7 +47,7 @@ from .consensus import (
 )
 from .schema import canonical_json, require, sha256_canonical, strict_json_loads
 from .static_audit import OSB4_STATIC_AUDIT_VERSION, STATIC_DISPOSITIONS, audit_spice_deck
-from .exec import MAX_CALIB_DRIFT_FRAC
+from .exec import MAX_CALIB_DRIFT_FRAC, evaluate_calib_block
 from .replay import ADMITTED_STATIC_DISPOSITIONS, OSB4_REPLAY_SCHEMA, replay_osb4_from_files
 
 OSB4_LARGE_PHASE_SCHEMA = "osb4-large-phase/1"
@@ -360,28 +360,14 @@ def run_osb4_large_phase_vm(
                 for eid in exec_order:
                     attempt_runs[eid] = exec_fn(eid, "RECOMMENDED", 0)
                 c_after = calib_fn()
-                if _is_pos(c_before) and _is_pos(c_after):
-                    drift = abs(float(c_after) - float(c_before)) / float(c_before)
-                    ok = drift <= MAX_CALIB_DRIFT_FRAC
-                    rec_b, rec_a = float(c_before), float(c_after)
-                else:
-                    drift, ok, rec_b, rec_a = None, False, None, None
-                calib_blocks.append({
-                    "attempt": attempts,
-                    "before": rec_b,
-                    "after": rec_a,
-                    "drift_frac": round(drift, 5) if drift is not None else None,
-                    "accepted": ok,
-                })
+                blk = evaluate_calib_block(c_before, c_after, attempt=attempts)
+                calib_blocks.append(blk)
                 raw_runs = attempt_runs
-                if ok or attempts > max_calib_retries:
+                if blk["accepted"] or attempts > max_calib_retries:
                     break
         else:
             c_val = calib_fn()
-            if _is_pos(c_val):
-                calib_blocks.append({"attempt": 1, "before": float(c_val), "after": float(c_val), "drift_frac": 0.0, "accepted": True})
-            else:
-                calib_blocks.append({"attempt": 1, "before": None, "after": None, "drift_frac": None, "accepted": False})
+            calib_blocks.append(evaluate_calib_block(c_val, c_val, attempt=1))
 
         host_unstable = bool(calib_blocks and not calib_blocks[-1]["accepted"])
         phase_c_runs: dict[str, dict[str, Any]] = {}

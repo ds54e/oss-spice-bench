@@ -40,9 +40,11 @@ def validate_model_licenses(adapter_dir: Path, engine_id: str) -> list[dict[str,
             f"{adapter_dir}: MODEL_LICENSES.toml has zero [[models]] entries")
     for m in models:
         require(isinstance(m, dict), f"{adapter_dir}: invalid [[models]] entry")
-        require(m.get("may_run") is True and m.get("may_publish") is True,
-                f"{adapter_dir}: model {m.get('name')!r} disallowed "
-                f"(may_run={m.get('may_run')}, may_publish={m.get('may_publish')})")
+        require(
+            m.get("may_run") is True and m.get("may_redistribute") is True and m.get("may_publish") is True,
+            f"{adapter_dir}: model {m.get('name')!r} disallowed "
+            f"(may_run={m.get('may_run')}, may_redistribute={m.get('may_redistribute')}, may_publish={m.get('may_publish')})",
+        )
     return models
 
 

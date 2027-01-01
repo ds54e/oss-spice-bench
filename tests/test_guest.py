@@ -272,9 +272,26 @@ class TestOsb4Guest(unittest.TestCase):
                     }
                 return _exec
 
+            fake_calib_v3 = {
+                "calib_version": 3,
+                "pinned_cpu": 0,
+                "anon_hugepages_kb": 0,
+                "iters": 5,
+                "cpu_compute_ns": 10.0,
+                "pointer_chase_ns": 12.0,
+                "l3_chase_ns": 12.0,
+                "dram_chase_ns": 120.0,
+                "stream_triad_gbs": 42.0,
+                "thp": "madvise",
+                "quick": False,
+                "cpu_samples_ns": [10.0, 10.02, 9.98, 10.01, 9.99],
+                "l3_samples_ns": [12.0] * 5,
+                "dram_samples_ns": [120.0] * 5,
+                "triad_samples_gbs": [42.0, 41.8, 42.1, 41.9, 42.2],
+            }
             with (
                 mock.patch("osb.guest.make_container_exec_fn", side_effect=_fake_exec_factory),
-                mock.patch("osb.guest.run_host_calib_probe", return_value=100.0),
+                mock.patch("osb.guest.run_host_calib_probe_v3", return_value=fake_calib_v3),
             ):
                 # 1. PHASE_A_REFERENCE via CLI -> must write prior_ref_waveforms.json + complete.done!
                 out_a = tdir / "out_a"

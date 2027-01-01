@@ -328,11 +328,51 @@ class TestOsb4Campaign(unittest.TestCase):
                         vm_id="vm-01", track="core", phase_role="ALL_PHASES_INTERLEAVED",
                         engines=["zams"], decks=["ihp-oa-gnss-lna-rc-pex"], watchdog_hours=2,
                         expected_commit=commit,
-                        out_dir=tdir / "out", dry_run=False,
+                        out_dir=tdir / "out", dry_run=False, allow_ephemeral_paths=True,
                     )
                 self.assertEqual(len(terminated), 1)
                 self.assertIn("i-aaa", terminated[0])
                 self.assertIn("i-bbb", terminated[0])
+
+    def test_durable_controller_path_guard_refuses_ephemeral_paths(self) -> None:
+        from osb.campaign import validate_durable_controller_paths
+
+        # Refuses .gemini component, /tmp, /var/tmp, /dev/shm, and ledger inside out_dir
+        with self.assertRaisesRegex(ValueError, "ephemeral .gemini"):
+            validate_durable_controller_paths(
+                out_dir=Path("/home/admin/.gemini/antigravity/brain/abc/scratch/out"),
+                ledger_path=Path("/home/admin/osb-runs/ledger.json"),
+            )
+        with self.assertRaisesRegex(ValueError, "ephemeral path"):
+            validate_durable_controller_paths(
+                out_dir=Path("/tmp/osb_bad_out"),
+                ledger_path=Path("/home/admin/osb-runs/ledger.json"),
+            )
+        with self.assertRaisesRegex(ValueError, "ephemeral path"):
+            validate_durable_controller_paths(
+                out_dir=Path("/home/admin/osb-runs/vm1"),
+                ledger_path=Path("/var/tmp/ledger.json"),
+            )
+        with self.assertRaisesRegex(ValueError, "ephemeral .gemini"):
+            validate_durable_controller_paths(
+                out_dir=Path("/home/admin/osb-runs/vm1"),
+                ledger_path=Path("/home/admin/osb-runs/ledger.json"),
+                prior_ref_waveforms=Path("/home/admin/.gemini/wf.json"),
+            )
+        with self.assertRaisesRegex(ValueError, "outside VM out_dir"):
+            validate_durable_controller_paths(
+                out_dir=Path("/home/admin/osb-runs/vm1"),
+                ledger_path=Path("/home/admin/osb-runs/vm1/ledger.json"),
+            )
+        # Durable paths outside ephemeral roots pass cleanly (and /tmp2 is NOT falsely rejected!)
+        out_r, led_r, wf_r = validate_durable_controller_paths(
+            out_dir=Path("/home/admin/osb-runs/v0.4.0/vm1"),
+            ledger_path=Path("/home/admin/osb-runs/v0.4.0/ledger.json"),
+            prior_ref_waveforms=Path("/home/admin/osb-runs/v0.4.0/wf.json"),
+        )
+        self.assertEqual(out_r, Path("/home/admin/osb-runs/v0.4.0/vm1"))
+        self.assertEqual(led_r, Path("/home/admin/osb-runs/v0.4.0/ledger.json"))
+        self.assertEqual(wf_r, Path("/home/admin/osb-runs/v0.4.0/wf.json"))
 
 
 if __name__ == "__main__":

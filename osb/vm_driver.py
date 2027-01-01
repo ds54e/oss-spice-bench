@@ -102,6 +102,58 @@ def parse_calib_probe_output(stdout_text: str, *, metric: str = "dram_chase_ns")
     return None
 
 
+def parse_calib_v3_probe(stdout_text: str) -> dict[str, Any] | None:
+    """Strictly parse `calib.c` (calib_version=3) structured JSON probe output."""
+    out = (stdout_text or "").strip()
+    if not out or not out.startswith("{"):
+        return None
+    try:
+        obj = json.loads(out)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(obj, dict) or obj.get("calib_version") != 3 or isinstance(obj.get("calib_version"), bool):
+        return None
+    cpu_id = obj.get("pinned_cpu")
+    if not isinstance(cpu_id, int) or isinstance(cpu_id, bool) or cpu_id < 0:
+        return None
+    if not isinstance(obj.get("quick"), bool):
+        return None
+    for arr_key in ("cpu_samples_ns", "triad_samples_gbs"):
+        arr = obj.get(arr_key)
+        if not isinstance(arr, list) or len(arr) == 0:
+            return None
+        for x in arr:
+            if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or x <= 0.0:
+                return None
+    if len(obj["cpu_samples_ns"]) != len(obj["triad_samples_gbs"]):
+        return None
+    return obj
+
+
+def run_host_calib_probe_v3(
+    calib_bin: Path | str = Path("/usr/local/bin/calib"),
+    *,
+    quick: bool = False,
+    timeout_s: float = 120.0,
+) -> dict[str, Any] | None:
+    """Invoke independent host `calib` (calib_version=3) binary and return validated probe dict (None on error)."""
+    argv = [str(calib_bin)]
+    if quick:
+        argv.append("--quick")
+    try:
+        cp = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+        )
+        if cp.returncode != 0:
+            return None
+        return parse_calib_v3_probe(cp.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+
+
 def run_host_calib_probe(
     calib_bin: Path | str = Path("/usr/local/bin/calib"),
     *,

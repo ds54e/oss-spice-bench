@@ -659,6 +659,7 @@ def build_osb4_guest_script(
     return "\n".join([
         "#!/usr/bin/env bash",
         "set -Eeuo pipefail",
+        "export LC_ALL=C.UTF-8 LANG=C.UTF-8",
         f"export OSB_SCHEMA={q(OSB4_RUNNER_SCHEMA)}",
         f"export OSB_CAMPAIGN_ID={q(campaign_id)}",
         f"export OSB_SUITE_ID={q(suite_id)}",
@@ -677,8 +678,8 @@ def build_osb4_guest_script(
         "sudo mount -t tmpfs -o size=6G,mode=1777 tmpfs /work/tmpfs",
         "sudo chmod 1777 /var/lock/osb-image-cache-docker /var/lock/osb-image-cache-docker/leases",
         "sudo chown -R ubuntu:ubuntu /work",
-        "sudo apt-get update -qq",
-        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git docker.io gcc-14 python3 zstd ca-certificates curl unzip",
+        "sudo LC_ALL=C.UTF-8 LANG=C.UTF-8 apt-get update -qq",
+        "sudo DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 LANG=C.UTF-8 apt-get install -y -qq git docker.io gcc-14 python3 zstd ca-certificates curl unzip",
         "sudo systemctl enable --now docker",
         *aws_install_lines,
         "",

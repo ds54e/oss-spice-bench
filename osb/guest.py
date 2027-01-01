@@ -32,7 +32,7 @@ from .static_audit import audit_spice_deck
 from .vm_driver import (
     make_container_exec_fn,
     make_raw_waveform_compare_fn,
-    run_host_calib_probe,
+    run_host_calib_probe_v3,
     run_osb4_vm_job,
 )
 
@@ -827,12 +827,20 @@ def run_osb4_guest_vm(
         print(f"[osb4] canary engine={eid} status={res.get('status')} droop={res.get('droop_v')}", flush=True)
         return res
 
-    def _calib_fn() -> float | None:
+    def _calib_fn() -> dict[str, Any] | None:
         if calib_bin is None:
             raise ValueError("calib_bin is required for osb/4 execution")
-        val = run_host_calib_probe(calib_bin, metric="dram_chase_ns", quick=calib_quick)
-        print(f"[osb4] calib dram_chase_ns={val}", flush=True)
-        return val
+        probe = run_host_calib_probe_v3(calib_bin, quick=calib_quick)
+        if isinstance(probe, dict):
+            print(
+                f"[osb4] calib v3 cpu={probe.get('pinned_cpu')} "
+                f"cpu_ns={probe.get('cpu_compute_ns')} triad_gbs={probe.get('stream_triad_gbs')} "
+                f"dram_ns={probe.get('dram_chase_ns')} anon_hp_kb={probe.get('anon_hugepages_kb')}",
+                flush=True,
+            )
+        else:
+            print("[osb4] calib v3 probe=None", flush=True)
+        return probe
 
     def _exec_factory(dspec: dict[str, Any]):
         base_exec = make_container_exec_fn(

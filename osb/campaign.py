@@ -638,6 +638,69 @@ def _verify_osb4_complete_done(
     return done
 
 
+def _check_single_durable_path(path: Path, label: str) -> Path:
+    """Fail-closed validation ensuring a controller-side AWS artifact/ledger path is not ephemeral."""
+    raw = Path(path).expanduser()
+    if raw.is_symlink() and not raw.exists():
+        raise ValueError(f"refusing broken symlink for {label}: {raw}")
+    resolved = raw.resolve(strict=False)
+
+    # Check exact '.gemini' path component on both raw and resolved paths
+    for cand in (raw, resolved):
+        if ".gemini" in cand.parts:
+            raise ValueError(
+                f"refusing ephemeral .gemini path for {label}: {cand} "
+                "(store AWS campaign artifacts under a durable directory such as /home/admin/osb-runs/)"
+            )
+
+    # Check ephemeral roots using Path.is_relative_to (never substring match!)
+    ephemeral_roots: list[Path] = [Path("/tmp"), Path("/var/tmp"), Path("/dev/shm"), Path("/run")]
+    for env_key in ("TMPDIR", "CLAUDE_CODE_TMPDIR"):
+        ev = os.environ.get(env_key)
+        if ev and ev.strip():
+            ephemeral_roots.append(Path(ev.strip()).expanduser())
+    ephemeral_roots.append(Path(tempfile.gettempdir()).expanduser())
+
+    expanded_roots: list[Path] = []
+    for r in ephemeral_roots:
+        expanded_roots.append(r)
+        expanded_roots.append(r.resolve(strict=False))
+
+    for cand in (raw, resolved):
+        for root in expanded_roots:
+            try:
+                if cand == root or cand.is_relative_to(root):
+                    raise ValueError(
+                        f"refusing ephemeral path for {label}: {cand} (under {root}); "
+                        "store AWS campaign artifacts under a durable directory such as /home/admin/osb-runs/"
+                    )
+            except ValueError as exc:
+                if "refusing ephemeral path" in str(exc):
+                    raise
+    return resolved
+
+
+def validate_durable_controller_paths(
+    *,
+    out_dir: Path,
+    ledger_path: Path,
+    prior_ref_waveforms: Path | None = None,
+) -> tuple[Path, Path, Path | None]:
+    """Fail-closed validation of controller-side out_dir, ledger_path, and prior_ref_waveforms."""
+    out_res = _check_single_durable_path(out_dir, "out_dir")
+    ledger_res = _check_single_durable_path(ledger_path, "ledger_path")
+    if ledger_res == out_res or ledger_res.is_relative_to(out_res):
+        raise ValueError(
+            f"ledger_path ({ledger_res}) must live outside VM out_dir ({out_res})"
+        )
+    wf_res = (
+        _check_single_durable_path(prior_ref_waveforms, "prior_ref_waveforms")
+        if prior_ref_waveforms is not None
+        else None
+    )
+    return out_res, ledger_res, wf_res
+
+
 def launch_osb4_aws_vm(
     *,
     aws_profile: str,
@@ -669,10 +732,17 @@ def launch_osb4_aws_vm(
     repo_url: str = "https://github.com/ds54e/oss-spice-bench",
     is_retry: bool = False,
     dry_run: bool = False,
+    allow_ephemeral_paths: bool = False,
 ) -> dict[str, Any]:
     """Launch, monitor, download, verify, and unconditionally terminate ONE osb/4 AWS m8a.2xlarge VM."""
     assert_osb4_suite_allowed(suite_id)
     t = _validate_track_and_phase(track, phase_role)
+    if not dry_run and not allow_ephemeral_paths:
+        out_dir, ledger_path, prior_ref_waveforms = validate_durable_controller_paths(
+            out_dir=out_dir,
+            ledger_path=ledger_path,
+            prior_ref_waveforms=prior_ref_waveforms,
+        )
     if out_dir.exists() and any(out_dir.iterdir()):
         raise RuntimeError(f"refusing to run into non-empty out_dir: {out_dir}")
     if prior_ref_waveforms is not None:
