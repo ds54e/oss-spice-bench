@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -74,19 +75,23 @@ class TestPublishedResults(unittest.TestCase):
 
             # Live deterministic replay for current-generation published releases
             if rel.get("replayable_by_current_cli"):
-                replay_subdirs = rel.get("replayable_suites")
-                if replay_subdirs:
+                replay_subdirs = rel.get("replayable_suites") or ["."]
+                with tempfile.TemporaryDirectory() as td:
+                    lineage_args: list[str] = []
+                    fsha = rel.get("freeze_commit_sha")
+                    if fsha:
+                        lin_bytes = subprocess.check_output(
+                            ["git", "-C", str(REPO_ROOT), "show", f"{fsha}:LINEAGE.toml"]
+                        )
+                        lin_p = Path(td) / "LINEAGE.toml"
+                        lin_p.write_bytes(lin_bytes)
+                        lineage_args = ["--lineage", str(lin_p)]
                     for sub in replay_subdirs:
-                        sdir = rdir / sub
+                        sdir = rdir if sub == "." else (rdir / sub)
                         ri = sdir / "replay_inputs.json"
                         self.assertTrue(ri.is_file(), f"replayable suite {rel['version']}/{sub} missing replay_inputs.json")
-                        rc = cli_main(["replay", "--inputs", str(ri), "--published-dir", str(sdir)])
+                        rc = cli_main(["replay", "--inputs", str(ri), *lineage_args, "--published-dir", str(sdir)])
                         self.assertEqual(rc, 0)
-                else:
-                    ri = rdir / "replay_inputs.json"
-                    self.assertTrue(ri.is_file(), f"replayable release {rel['version']} missing replay_inputs.json")
-                    rc = cli_main(["replay", "--inputs", str(ri), "--published-dir", str(rdir)])
-                    self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":
