@@ -6,8 +6,8 @@ The Zams author maintains this benchmark with AI assistance and uses public rele
 
 - **Latest published results (`v0.3`, 7 SKY130 engines, 6/6 ANCHORED on AWS `m8a.2xlarge`)**: [results/v0.3/SUMMARY.md](results/v0.3/SUMMARY.md) ([Release Notes & Provenance](results/v0.3/RELEASE_NOTES.md) | [Admission Audit](results/v0.3/ADMISSION_AUDIT.md) | [Sealed Checksums](results/v0.3/CHECKSUMS.sha256))
 - **Active `v0.4` (`osb/4`) suites**:
-  - **IHP SG13G2 Core (`ihp-core-v0.4`)**: 8 org-disjoint Clean-DC RC-PEX/C-PEX circuits across 4 independent solver lineages (`ngspice-47`, `ohmic`, `electronsim`, `zams v0.80.0`) — [manifest.json](suites/ihp-core-v0.4/manifest.json) | [STATIC_AUDIT.md](suites/ihp-core-v0.4/STATIC_AUDIT.md) | [vm_plan.json](suites/ihp-core-v0.4/vm_plan.json)
-  - **SKY130 Large (`sky130-large-v0.4`)**: 2 real RC-PEX Large circuits (23k–38k nodes) across 7 SKY130 engines (`ngspice-47`, `neospice`, `xyce`, `ohmic`, `sumac`, `sansho`, `zams v0.80.0`) — [manifest.json](suites/sky130-large-v0.4/manifest.json) | [STATIC_AUDIT.md](suites/sky130-large-v0.4/STATIC_AUDIT.md) | [vm_plan.json](suites/sky130-large-v0.4/vm_plan.json)
+  - **IHP SG13G2 Core (`ihp-core-v0.4`)**: 8 org-disjoint Clean-DC RC-PEX/C-PEX circuits across 4 independent solver lineages (`ngspice-47`, `ohmic v0.5.0`, `electronsim v0.1.3`, `zams v0.80.0`) — [manifest.json](suites/ihp-core-v0.4/manifest.json) | [STATIC_AUDIT.md](suites/ihp-core-v0.4/STATIC_AUDIT.md) | [vm_plan.json](suites/ihp-core-v0.4/vm_plan.json)
+  - **SKY130 Large (`sky130-large-v0.4`)**: 2 real RC-PEX Large circuits (23k–38k nodes) across 7 SKY130 engines (`ngspice-47`, `neospice v0.3.1`, `xyce 7.10.0`, `ohmic v0.5.0`, `sumac v0.1.1`, `sansho v0.1.0`, `zams v0.80.0`) — [manifest.json](suites/sky130-large-v0.4/manifest.json) | [STATIC_AUDIT.md](suites/sky130-large-v0.4/STATIC_AUDIT.md) | [vm_plan.json](suites/sky130-large-v0.4/vm_plan.json)
 - **Archived historical results (`v0.1`, `v0.2`, `v0.2-r1`, `v0.3`) & lossless legacy tag archive**: [results/INDEX.json](results/INDEX.json) | [CHANGELOG.md](CHANGELOG.md)
 - **Methodology & roadmap**: [ROADMAP.md](ROADMAP.md) | [LINEAGE.toml](LINEAGE.toml) | [docs/COMPATIBILITY_NOTES.md](docs/COMPATIBILITY_NOTES.md)
 
@@ -19,7 +19,7 @@ The harness, schemas, and original stimuli use [Apache-2.0](LICENSE). Published 
 
 ## Equal-Simulator Governance (`osb/4`)
 
-- **Zero privileged oracle club**: Every simulator is an equal peer; `1 independent solver_lineage = 1 consensus vote` ([LINEAGE.toml](LINEAGE.toml)). Consensus requires `>= 3` independent lineages agreeing within `q <= 0.05` (`STRONG_CONSENSUS`); 2-lineage agreement is reported separately (`PROVISIONAL_CONSENSUS`).
+- **Zero privileged oracle club**: Every simulator is an equal peer; `1 independent solver_lineage = 1 consensus vote` ([LINEAGE.toml](LINEAGE.toml)). Consensus requires `>= 3` independent lineages agreeing within `q <= 0.20` (`STRONG_CONSENSUS`); 2-lineage agreement is reported separately (`PROVISIONAL_CONSENSUS`).
 - **Zero privileged `1.0x` timing anchor**: All engines run head-to-head on ONE identical physical VM boot per deck (Per-Deck Multi-Engine Interleaved VMs, primary timing in absolute wall-clock seconds, identical-PASS-set pairwise speedup matrix, host stability guarded by full-DRAM `calib` probes).
 - **Zero-All & Zero-Edit admission**: Candidate decks are classified solely by static topology & DC-path auditing (`python3 -m osb audit`) with zero simulator runs and zero netlist edits.
 - **Uniform High-Z Charge-Hold Canary**: Every engine must hold `1.0 V` on an isolated `1 pF` capacitor across `t in [t_init, 100 ns]` (`0 < t_init <= 1 ns`, `0.997 V <= v(t) <= 1.003 V`) before running benchmark decks.

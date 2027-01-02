@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-# Audited against razorback16/neospice@9b306f546d189b77a8a42e5bed6ea802ab422749 LICENSE & NOTICE.
+# Audited against razorback16/neospice@4d0ebe6258900b43a5bac77c04b45c6763120416 LICENSE & NOTICE.
 
 [[models]]
 name = "neospice-core-engine-and-sparse-solver"
 spdx = "MIT"
-source = "https://github.com/razorback16/neospice/blob/9b306f546d189b77a8a42e5bed6ea802ab422749/LICENSE"
+source = "https://github.com/razorback16/neospice/blob/4d0ebe6258900b43a5bac77c04b45c6763120416/LICENSE"
 may_run = true
 may_redistribute = true
 may_publish = true
@@ -12,7 +12,7 @@ may_publish = true
 [[models]]
 name = "neospice-spice3f5-bsim3-and-legacy-devices"
 spdx = "BSD-3-Clause"
-source = "https://github.com/razorback16/neospice/blob/9b306f546d189b77a8a42e5bed6ea802ab422749/NOTICE"
+source = "https://github.com/razorback16/neospice/blob/4d0ebe6258900b43a5bac77c04b45c6763120416/NOTICE"
 may_run = true
 may_redistribute = true
 may_publish = true
@@ -20,7 +20,7 @@ may_publish = true
 [[models]]
 name = "neospice-bsim4-4.8.3"
 spdx = "ECL-2.0"
-source = "https://github.com/razorback16/neospice/blob/9b306f546d189b77a8a42e5bed6ea802ab422749/NOTICE"
+source = "https://github.com/razorback16/neospice/blob/4d0ebe6258900b43a5bac77c04b45c6763120416/NOTICE"
 may_run = true
 may_redistribute = true
 may_publish = true

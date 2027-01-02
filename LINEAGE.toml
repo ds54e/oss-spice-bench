@@ -12,7 +12,7 @@
 #   explicitly via model_backends + binary SHA rather than conflated with model independence.
 
 schema_version = "osb/4"
-lineage_version = "2027-01-02-r1"
+lineage_version = "2027-01-02-r2"
 
 [engines.ngspice-47]
 solver_lineage = "ucb-spice3-c"
@@ -28,7 +28,7 @@ ihp-sg13g2 = "openvaf-r-osdi"
 solver_lineage = "ucb-spice3-c"
 spdx_license = "MIT"
 upstream_repo = "https://github.com/razorback16/neospice"
-pinned_tag = "v0.3.0"
+pinned_tag = "v0.3.1"
 rationale = "Shares ngspice-47 standard device model / SPICE3 solver lineage; grouped with ngspice-47."
 [engines.neospice.model_backends]
 sky130 = "ucb-bsim4-4.8.3-c"
@@ -46,7 +46,7 @@ sky130 = "xyce-bsim4-cpp"
 solver_lineage = "ohmic"
 spdx_license = "Apache-2.0"
 upstream_repo = "https://github.com/CyberdyneCorp/ohmic"
-pinned_tag = "v0.4.0"
+pinned_tag = "v0.5.0"
 rationale = "Independent external SPICE engine with native .hdl Verilog-A path; zero shared code with Zams."
 [engines.ohmic.model_backends]
 sky130 = "ohmic-bsim4"

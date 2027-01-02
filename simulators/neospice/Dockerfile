@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# v0.3 Pure-OSS neospice v0.3.0 container (MIT, C++20, uniform gcc-14 -march=native, -ffp-contract=off upstream)
+# v0.4 Pure-OSS neospice v0.3.1 container (MIT, C++20, uniform gcc-14 -march=native, -ffp-contract=off upstream)
 FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
 
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -10,7 +10,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && ln -sf /usr/bin/g++-14 /usr/local/bin/c++ \
     && rm -rf /var/lib/apt/lists/*
 
-ARG NEOSPICE_COMMIT=9b306f546d189b77a8a42e5bed6ea802ab422749
+ARG NEOSPICE_COMMIT=4d0ebe6258900b43a5bac77c04b45c6763120416
 WORKDIR /src
 RUN git init -q neospice \
     && git -C neospice -c fetch.fsckObjects=true fetch --depth=1 --no-tags https://github.com/razorback16/neospice.git "${NEOSPICE_COMMIT}" \
