@@ -1,0 +1,1075 @@
+{
+  "decks": [
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.32177264,
+            "cpu_samples_ns": [
+              6.32003864,
+              6.32177264,
+              6.3187806,
+              6.32206464,
+              6.3224394
+            ],
+            "dram_chase_ns": 140.251989,
+            "dram_samples_ns": [
+              139.488938,
+              142.633915,
+              140.251989,
+              140.38529,
+              140.112515
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.8112411,
+            "l3_samples_ns": [
+              12.8985252,
+              12.8353882,
+              12.8112411,
+              12.7275467,
+              12.7702332
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.8112411,
+            "quick": false,
+            "stream_triad_gbs": 49.2538189,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.892613,
+              49.1961036,
+              49.2538189,
+              49.2784805,
+              49.2957318
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.324581,
+            "cpu_samples_ns": [
+              6.324581,
+              6.3308106,
+              6.32350976,
+              6.324749,
+              6.32365496
+            ],
+            "dram_chase_ns": 139.840421,
+            "dram_samples_ns": [
+              139.840421,
+              140.187297,
+              138.914338,
+              139.116702,
+              140.223175
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.9167938,
+            "l3_samples_ns": [
+              18.4213028,
+              12.9687157,
+              12.8599205,
+              12.9167938,
+              12.8509941
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.9167938,
+            "quick": false,
+            "stream_triad_gbs": 49.2490431,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.909096,
+              49.2461011,
+              49.2490431,
+              49.2624765,
+              49.2937029
+            ]
+          },
+          "bw_drift_frac": 0.0001,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00044,
+          "drift_frac": 0.00044,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [],
+        "consensus_max_pairwise_q": null,
+        "consensus_model_backend_count": 0,
+        "consensus_model_backends": [],
+        "consensus_solver_lineage_count": 0,
+        "deck_id": "sky-vga-core-12t-rc-pex",
+        "dissenting_lineages": [
+          "ohmic",
+          "sandia-xyce",
+          "ucb-spice3-c"
+        ],
+        "engine_dispositions": {
+          "neospice": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ucb-bsim4-4.8.3-c",
+            "model_binary_sha256": null,
+            "ref_wall_s": 53.589259,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ucb-bsim4-4.8.3-c",
+            "model_binary_sha256": null,
+            "ref_wall_s": 41.207296,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-bsim4",
+            "model_binary_sha256": null,
+            "ref_wall_s": 10.906486,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "sansho": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "sansho-bsim4",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.148981,
+            "solver_lineage": "sansho",
+            "voting_status": "CRASH"
+          },
+          "sumac": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "sumac-bsim4",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.028203,
+            "solver_lineage": "sumac",
+            "voting_status": "CRASH"
+          },
+          "xyce": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "xyce-bsim4-cpp",
+            "model_binary_sha256": null,
+            "ref_wall_s": 272.760855,
+            "solver_lineage": "sandia-xyce",
+            "voting_status": "CONVERGED"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ucb-bsim4-4.8.3-c",
+            "model_binary_sha256": null,
+            "ref_wall_s": 15.375729,
+            "solver_lineage": "zams",
+            "voting_status": "CRASH"
+          }
+        },
+        "is_headline_scored": false,
+        "is_provisional_scored": false,
+        "lineage_audit": {
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "sandia-xyce": {
+            "active_members": [
+              "xyce"
+            ],
+            "members": [
+              "xyce"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "neospice",
+              "ngspice-47"
+            ],
+            "members": [
+              "neospice",
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "ohmic": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "CONTESTED_ORACLE"
+          },
+          "sandia-xyce": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "PROVISIONAL_CONSENSUS"
+          },
+          "sansho": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "CONTESTED_ORACLE"
+          },
+          "sumac": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "CONTESTED_ORACLE"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "CONTESTED_ORACLE"
+          },
+          "zams": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "CONTESTED_ORACLE"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "sky130",
+        "quorum_tier": "CONTESTED_ORACLE",
+        "schema_version": "osb/4",
+        "self_conv_required": true,
+        "shared_model": false,
+        "t_tier_s": 47.3982775
+      },
+      "deck_id": "sky-vga-core-12t-rc-pex",
+      "default_rows": {
+        "neospice": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 47.647918
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 34.570752
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 7.509038
+        },
+        "sansho": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 17.070223
+        },
+        "sumac": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 8.114728
+        },
+        "xyce": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 307.608962
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 15.735964
+        }
+      },
+      "host_unstable": false,
+      "pdk": "sky130",
+      "phase_c_scored": {
+        "deck_id": "sky-vga-core-12t-rc-pex",
+        "neutral_baseline_s": null,
+        "pdk": "sky130",
+        "quorum_tier": "CONTESTED_ORACLE",
+        "rows": {
+          "neospice": {
+            "engine_id": "neospice",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 49.548787
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 37.433046
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ohmic",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 10.368171
+          },
+          "sansho": {
+            "engine_id": "sansho",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "sansho",
+            "verdict": "CRASH",
+            "wall_s": 0.14566
+          },
+          "sumac": {
+            "engine_id": "sumac",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "sumac",
+            "verdict": "CRASH",
+            "wall_s": 0.028142
+          },
+          "xyce": {
+            "engine_id": "xyce",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "sandia-xyce",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 64.800836
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "zams",
+            "verdict": "CRASH",
+            "wall_s": 15.71829
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "UNSCORED",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.2969624,
+            "cpu_samples_ns": [
+              6.2974932,
+              6.298122,
+              6.2961464,
+              6.2938056,
+              6.2969624
+            ],
+            "dram_chase_ns": 138.774753,
+            "dram_samples_ns": [
+              139.830478,
+              139.822556,
+              138.774753,
+              138.119683,
+              138.233237
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.1702309,
+            "l3_samples_ns": [
+              13.3321686,
+              13.2434349,
+              13.1466217,
+              13.1702309,
+              13.1243401
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.1702309,
+            "quick": false,
+            "stream_triad_gbs": 49.199769,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.8765476,
+              49.0221131,
+              49.199769,
+              49.2533744,
+              49.2336643
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.29216424,
+            "cpu_samples_ns": [
+              6.29216424,
+              6.2879482,
+              6.28836824,
+              6.29555064,
+              6.29695784
+            ],
+            "dram_chase_ns": 139.778893,
+            "dram_samples_ns": [
+              139.832873,
+              139.800125,
+              138.774559,
+              139.778893,
+              139.036676
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.4224205,
+            "l3_samples_ns": [
+              13.5797348,
+              13.4224205,
+              13.4121933,
+              13.4307327,
+              13.3849564
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.4224205,
+            "quick": false,
+            "stream_triad_gbs": 49.0867283,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.841769,
+              49.0867283,
+              49.1166488,
+              49.1244401,
+              49.0616473
+            ]
+          },
+          "bw_drift_frac": 0.0023,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00076,
+          "drift_frac": 0.0023,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [
+          "ohmic",
+          "ucb-spice3-c"
+        ],
+        "consensus_max_pairwise_q": 0.025961756001491823,
+        "consensus_model_backend_count": 2,
+        "consensus_model_backends": [
+          "ohmic-bsim4",
+          "ucb-bsim4-4.8.3-c"
+        ],
+        "consensus_solver_lineage_count": 2,
+        "deck_id": "sky-ook-rx-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "neospice": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ucb-bsim4-4.8.3-c",
+            "model_binary_sha256": null,
+            "ref_wall_s": 6.735741,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CRASH"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ucb-bsim4-4.8.3-c",
+            "model_binary_sha256": null,
+            "ref_wall_s": 130.390087,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-bsim4",
+            "model_binary_sha256": null,
+            "ref_wall_s": 74.88836,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "sansho": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "sansho-bsim4",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.14795,
+            "solver_lineage": "sansho",
+            "voting_status": "CRASH"
+          },
+          "sumac": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "sumac-bsim4",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.028082,
+            "solver_lineage": "sumac",
+            "voting_status": "CRASH"
+          },
+          "xyce": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "xyce-bsim4-cpp",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1800.026063,
+            "solver_lineage": "sandia-xyce",
+            "voting_status": "TIMEOUT"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ucb-bsim4-4.8.3-c",
+            "model_binary_sha256": null,
+            "ref_wall_s": 2.134149,
+            "solver_lineage": "zams",
+            "voting_status": "CRASH"
+          }
+        },
+        "is_headline_scored": false,
+        "is_provisional_scored": true,
+        "lineage_audit": {
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "ngspice-47"
+            ],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "ohmic": {
+            "consensus_lineages_without": [],
+            "in_consensus": true,
+            "lolo_support": 1,
+            "lolo_weak": false,
+            "quorum_without_lineage": "SINGLE_SOLVER"
+          },
+          "sandia-xyce": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": false,
+            "lolo_support": 2,
+            "lolo_weak": false,
+            "quorum_without_lineage": "PROVISIONAL_CONSENSUS"
+          },
+          "sansho": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": false,
+            "lolo_support": 2,
+            "lolo_weak": false,
+            "quorum_without_lineage": "PROVISIONAL_CONSENSUS"
+          },
+          "sumac": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": false,
+            "lolo_support": 2,
+            "lolo_weak": false,
+            "quorum_without_lineage": "PROVISIONAL_CONSENSUS"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [],
+            "in_consensus": true,
+            "lolo_support": 1,
+            "lolo_weak": false,
+            "quorum_without_lineage": "SINGLE_SOLVER"
+          },
+          "zams": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": false,
+            "lolo_support": 2,
+            "lolo_weak": false,
+            "quorum_without_lineage": "PROVISIONAL_CONSENSUS"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "sky130",
+        "quorum_tier": "PROVISIONAL_CONSENSUS",
+        "schema_version": "osb/4",
+        "self_conv_required": true,
+        "shared_model": false,
+        "t_tier_s": 102.6392235
+      },
+      "deck_id": "sky-ook-rx-rc-pex",
+      "default_rows": {
+        "neospice": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 6.552032
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.1705715802532607,
+          "verdict": "PASS_PROVISIONAL",
+          "wall_s": 75.440419
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.17135050077970185,
+          "verdict": "PASS_PROVISIONAL",
+          "wall_s": 31.920046
+        },
+        "sansho": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 3.328277
+        },
+        "sumac": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.0699080700315022,
+          "verdict": "PASS_PROVISIONAL",
+          "wall_s": 48.931667
+        },
+        "xyce": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.21558162899355873,
+          "verdict": "PASS_PROVISIONAL",
+          "wall_s": 1394.953281
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 2.154878
+        }
+      },
+      "host_unstable": false,
+      "pdk": "sky130",
+      "phase_c_scored": {
+        "deck_id": "sky-ook-rx-rc-pex",
+        "neutral_baseline_s": 90.724815,
+        "pdk": "sky130",
+        "quorum_tier": "PROVISIONAL_CONSENSUS",
+        "rows": {
+          "neospice": {
+            "engine_id": "neospice",
+            "in_consensus": true,
+            "lolo_support": 1,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "CRASH",
+            "wall_s": 6.536756
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": true,
+            "lolo_support": 1,
+            "max_q_vs_consensus": 0.08931605183969918,
+            "relative_to_median_pass_lineage": 1.0,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "PASS_PROVISIONAL",
+            "wall_s": 90.724815
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": true,
+            "lolo_support": 1,
+            "max_q_vs_consensus": 0.1561052695597395,
+            "relative_to_median_pass_lineage": 0.7291,
+            "solver_lineage": "ohmic",
+            "verdict": "PASS_PROVISIONAL",
+            "wall_s": 66.147381
+          },
+          "sansho": {
+            "engine_id": "sansho",
+            "in_consensus": false,
+            "lolo_support": 2,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "sansho",
+            "verdict": "CRASH",
+            "wall_s": 0.149585
+          },
+          "sumac": {
+            "engine_id": "sumac",
+            "in_consensus": false,
+            "lolo_support": 2,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "sumac",
+            "verdict": "CRASH",
+            "wall_s": 0.028417
+          },
+          "xyce": {
+            "engine_id": "xyce",
+            "in_consensus": false,
+            "lolo_support": 2,
+            "max_q_vs_consensus": 0.3032733389740322,
+            "relative_to_median_pass_lineage": 8.3487,
+            "solver_lineage": "sandia-xyce",
+            "verdict": "PASS_PROVISIONAL",
+            "wall_s": 757.437428
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": false,
+            "lolo_support": 2,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "zams",
+            "verdict": "CRASH",
+            "wall_s": 2.160761
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "PROVISIONAL",
+        "timing_status": "STABLE"
+      }
+    }
+  ],
+  "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+  "pairwise_matrix": {
+    "neospice": {
+      "neospice": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": 1.0
+      },
+      "ngspice-47": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ohmic": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sansho": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sumac": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "xyce": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "zams": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      }
+    },
+    "ngspice-47": {
+      "neospice": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ngspice-47": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": 1.0
+      },
+      "ohmic": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sansho": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sumac": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "xyce": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "zams": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      }
+    },
+    "ohmic": {
+      "neospice": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ngspice-47": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ohmic": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": 1.0
+      },
+      "sansho": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sumac": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "xyce": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "zams": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      }
+    },
+    "sansho": {
+      "neospice": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ngspice-47": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ohmic": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sansho": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": 1.0
+      },
+      "sumac": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "xyce": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "zams": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      }
+    },
+    "sumac": {
+      "neospice": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ngspice-47": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ohmic": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sansho": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sumac": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": 1.0
+      },
+      "xyce": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "zams": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      }
+    },
+    "xyce": {
+      "neospice": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ngspice-47": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ohmic": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sansho": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sumac": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "xyce": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": 1.0
+      },
+      "zams": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      }
+    },
+    "zams": {
+      "neospice": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ngspice-47": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "ohmic": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sansho": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "sumac": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "xyce": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": null
+      },
+      "zams": {
+        "n_common": 0,
+        "n_strong": 0,
+        "ratio": 1.0
+      }
+    }
+  },
+  "roster": [
+    "neospice",
+    "ngspice-47",
+    "ohmic",
+    "sansho",
+    "sumac",
+    "xyce",
+    "zams"
+  ],
+  "schema_version": "osb/4",
+  "suite_id": "sky130-large-v0.4"
+}

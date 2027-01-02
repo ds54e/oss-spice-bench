@@ -180,6 +180,27 @@
       "status": "ARCHIVED",
       "suite_id": "sky130-core-v0.3",
       "version": "v0.3"
+    },
+    {
+      "checksums_file": "results/v0.4/CHECKSUMS.sha256",
+      "checksums_sha256": "6ddeb1e9456460067be3b61958269d85c2b4f53386e5798ce2b959b4ff00bba7",
+      "common_cutoff_utc": "2027-01-02T06:28:12Z",
+      "file_count": 11,
+      "freeze_commit_sha": "3a5df745943f4496329c99b77483238a9fb794f7",
+      "protocol_schema": "osb/4",
+      "release_tag": "v0.4.0",
+      "replayable_by_current_cli": true,
+      "replayable_suites": [
+        "ihp-core",
+        "sky130-large"
+      ],
+      "results_dir": "results/v0.4",
+      "status": "PUBLISHED",
+      "suite_ids": [
+        "ihp-core-v0.4",
+        "sky130-large-v0.4"
+      ],
+      "version": "v0.4.0"
     }
   ],
   "schema_version": "osb-results-index/1",

@@ -1,0 +1,2623 @@
+{
+  "decks": [
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.33204368,
+            "cpu_samples_ns": [
+              6.33209848,
+              6.33204368,
+              6.33578172,
+              6.33008568,
+              6.32712804
+            ],
+            "dram_chase_ns": 140.173253,
+            "dram_samples_ns": [
+              140.173253,
+              140.167671,
+              139.41491,
+              140.744205,
+              140.184854
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.9801674,
+            "l3_samples_ns": [
+              13.0612297,
+              12.9801674,
+              13.008625,
+              12.955864,
+              12.9403419
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.9801674,
+            "quick": false,
+            "stream_triad_gbs": 49.315444,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.9929906,
+              49.3222852,
+              49.3186322,
+              49.315444,
+              49.2809548
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.33371328,
+            "cpu_samples_ns": [
+              6.33349924,
+              6.33085764,
+              6.33371328,
+              6.33440284,
+              6.33573408
+            ],
+            "dram_chase_ns": 140.604178,
+            "dram_samples_ns": [
+              140.241951,
+              139.83316,
+              140.604178,
+              140.793174,
+              140.858066
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.9211502,
+            "l3_samples_ns": [
+              13.0117912,
+              12.9621582,
+              12.8947945,
+              12.9211502,
+              12.8603859
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.9211502,
+            "quick": false,
+            "stream_triad_gbs": 49.2192889,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.8089612,
+              49.2192889,
+              49.2378816,
+              49.2787152,
+              49.1766786
+            ]
+          },
+          "bw_drift_frac": 0.00195,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00026,
+          "drift_frac": 0.00195,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [
+          "electronsim",
+          "ohmic",
+          "ucb-spice3-c",
+          "zams"
+        ],
+        "consensus_max_pairwise_q": 0.0003718412488374411,
+        "consensus_model_backend_count": 2,
+        "consensus_model_backends": [
+          "ohmic-native-hdl",
+          "openvaf-r-osdi"
+        ],
+        "consensus_solver_lineage_count": 4,
+        "deck_id": "ihp-433-qpsk-dac-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1.223133,
+            "solver_lineage": "electronsim",
+            "voting_status": "CONVERGED"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1.212387,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1.222038,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 2.480128,
+            "solver_lineage": "zams",
+            "voting_status": "CONVERGED"
+          }
+        },
+        "is_headline_scored": true,
+        "is_provisional_scored": false,
+        "lineage_audit": {
+          "electronsim": {
+            "active_members": [
+              "electronsim"
+            ],
+            "members": [
+              "electronsim"
+            ],
+            "status": "VOTED"
+          },
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "ngspice-47"
+            ],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          },
+          "zams": {
+            "active_members": [
+              "zams"
+            ],
+            "members": [
+              "zams"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "zams": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "schema_version": "osb/4",
+        "self_conv_required": false,
+        "shared_model": false,
+        "t_tier_s": 1.2225855
+      },
+      "deck_id": "ihp-433-qpsk-dac-rc-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.0005147613913689736,
+          "verdict": "PASS",
+          "wall_s": 1.071395
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.000902116063383594,
+          "verdict": "PASS",
+          "wall_s": 0.934474
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.0008954595836642858,
+          "verdict": "PASS",
+          "wall_s": 0.855823
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.00034544757991781974,
+          "verdict": "PASS",
+          "wall_s": 2.394268
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-433-qpsk-dac-rc-pex",
+        "neutral_baseline_s": 1.1358362499999999,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.00046140198227925604,
+            "relative_to_median_pass_lineage": 1.0344,
+            "solver_lineage": "electronsim",
+            "verdict": "PASS",
+            "wall_s": 1.1749044999999998
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.0005892627714939447,
+            "relative_to_median_pass_lineage": 0.9483,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "PASS",
+            "wall_s": 1.0771575
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.0007998636499824372,
+            "relative_to_median_pass_lineage": 0.9656,
+            "solver_lineage": "ohmic",
+            "verdict": "PASS",
+            "wall_s": 1.096768
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.0005569095472942405,
+            "relative_to_median_pass_lineage": 2.3507,
+            "solver_lineage": "zams",
+            "verdict": "PASS",
+            "wall_s": 2.6700369999999998
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "HEADLINE_STRONG",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28847548,
+            "cpu_samples_ns": [
+              6.28847548,
+              6.29174668,
+              6.28799188,
+              6.28606668,
+              6.28895268
+            ],
+            "dram_chase_ns": 140.049059,
+            "dram_samples_ns": [
+              139.895442,
+              139.846166,
+              140.049059,
+              140.31221,
+              140.347687
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.7452126,
+            "l3_samples_ns": [
+              12.8239098,
+              12.7956429,
+              12.7077904,
+              12.7362099,
+              12.7452126
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.7452126,
+            "quick": false,
+            "stream_triad_gbs": 49.2886666,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              49.0889943,
+              49.2643728,
+              49.3226846,
+              49.2886666,
+              49.3145743
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28731836,
+            "cpu_samples_ns": [
+              6.28754872,
+              6.28731836,
+              6.28700872,
+              6.28755832,
+              6.28538552
+            ],
+            "dram_chase_ns": 140.069395,
+            "dram_samples_ns": [
+              139.92358,
+              139.750634,
+              140.069395,
+              140.213143,
+              140.602505
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.8523674,
+            "l3_samples_ns": [
+              12.9541473,
+              12.8523674,
+              12.8695717,
+              12.8110161,
+              12.8187599
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.8523674,
+            "quick": false,
+            "stream_triad_gbs": 48.7949247,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.4696309,
+              48.7949247,
+              48.6510285,
+              49.148771,
+              49.0645617
+            ]
+          },
+          "bw_drift_frac": 0.01012,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00018,
+          "drift_frac": 0.01012,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [],
+        "consensus_max_pairwise_q": null,
+        "consensus_model_backend_count": 0,
+        "consensus_model_backends": [],
+        "consensus_solver_lineage_count": 0,
+        "deck_id": "ihp-analog-ring-c-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 2.277995,
+            "solver_lineage": "electronsim",
+            "voting_status": "CONVERGED"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1.989693,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "SELF_UNSTABLE"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 2.275713,
+            "solver_lineage": "ohmic",
+            "voting_status": "SELF_UNSTABLE"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.503174,
+            "solver_lineage": "zams",
+            "voting_status": "CRASH"
+          }
+        },
+        "is_headline_scored": false,
+        "is_provisional_scored": false,
+        "lineage_audit": {
+          "electronsim": {
+            "active_members": [
+              "electronsim"
+            ],
+            "members": [
+              "electronsim"
+            ],
+            "status": "VOTED"
+          },
+          "ohmic": {
+            "active_members": [],
+            "members": [
+              "ohmic"
+            ],
+            "status": "SELF_UNSTABLE"
+          },
+          "ucb-spice3-c": {
+            "active_members": [],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "SELF_UNSTABLE"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "NO_CONVERGENCE"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "SINGLE_SOLVER"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "SINGLE_SOLVER"
+          },
+          "zams": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "SINGLE_SOLVER"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "SINGLE_SOLVER",
+        "schema_version": "osb/4",
+        "self_conv_required": true,
+        "shared_model": false,
+        "t_tier_s": 2.277995
+      },
+      "deck_id": "ihp-analog-ring-c-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 1.118823
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 1.564386
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 1.62001
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 0.500574
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-analog-ring-c-pex",
+        "neutral_baseline_s": null,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "SINGLE_SOLVER",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "electronsim",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 2.0039160000000003
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 1.7908490000000001
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ohmic",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 2.178994
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "zams",
+            "verdict": "CRASH",
+            "wall_s": 0.554825
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "UNSCORED",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28945136,
+            "cpu_samples_ns": [
+              6.28945016,
+              6.29932896,
+              6.28945136,
+              6.28924776,
+              6.29030096
+            ],
+            "dram_chase_ns": 141.388243,
+            "dram_samples_ns": [
+              142.117999,
+              141.388243,
+              141.912694,
+              140.673229,
+              140.46065
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.785408,
+            "l3_samples_ns": [
+              12.9604607,
+              12.8588791,
+              12.7814407,
+              12.785408,
+              12.7849884
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.785408,
+            "quick": false,
+            "stream_triad_gbs": 48.7006431,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.41544,
+              48.6059452,
+              48.7006431,
+              48.7823812,
+              48.7209179
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.29256056,
+            "cpu_samples_ns": [
+              6.2948642,
+              6.29256056,
+              6.29251536,
+              6.29210736,
+              6.2989826
+            ],
+            "dram_chase_ns": 140.619367,
+            "dram_samples_ns": [
+              140.511306,
+              140.752303,
+              141.024174,
+              140.297292,
+              140.619367
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.2336349,
+            "l3_samples_ns": [
+              13.4144135,
+              13.2336349,
+              13.2458038,
+              13.1899185,
+              13.2194824
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.2336349,
+            "quick": false,
+            "stream_triad_gbs": 48.577849,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.3503101,
+              48.5728881,
+              48.6579407,
+              48.6479652,
+              48.577849
+            ]
+          },
+          "bw_drift_frac": 0.00253,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00049,
+          "drift_frac": 0.00253,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [
+          "electronsim",
+          "ohmic",
+          "ucb-spice3-c",
+          "zams"
+        ],
+        "consensus_max_pairwise_q": 0.0008834371286492206,
+        "consensus_model_backend_count": 2,
+        "consensus_model_backends": [
+          "ohmic-native-hdl",
+          "openvaf-r-osdi"
+        ],
+        "consensus_solver_lineage_count": 4,
+        "deck_id": "ihp-central-bias-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.216451,
+            "solver_lineage": "electronsim",
+            "voting_status": "CONVERGED"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.205773,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.263877,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.503915,
+            "solver_lineage": "zams",
+            "voting_status": "CONVERGED"
+          }
+        },
+        "is_headline_scored": true,
+        "is_provisional_scored": false,
+        "lineage_audit": {
+          "electronsim": {
+            "active_members": [
+              "electronsim"
+            ],
+            "members": [
+              "electronsim"
+            ],
+            "status": "VOTED"
+          },
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "ngspice-47"
+            ],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          },
+          "zams": {
+            "active_members": [
+              "zams"
+            ],
+            "members": [
+              "zams"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "zams": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "schema_version": "osb/4",
+        "self_conv_required": false,
+        "shared_model": false,
+        "t_tier_s": 0.240164
+      },
+      "deck_id": "ihp-central-bias-rc-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.0007720463010075468,
+          "verdict": "PASS",
+          "wall_s": 0.213271
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.008766434662823699,
+          "verdict": "PASS",
+          "wall_s": 0.178748
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.0007719255408730189,
+          "verdict": "PASS",
+          "wall_s": 0.239948
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.0006883939572813986,
+          "verdict": "PASS",
+          "wall_s": 0.508515
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-central-bias-rc-pex",
+        "neutral_baseline_s": 0.23457524999999999,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.002229127645190576,
+            "relative_to_median_pass_lineage": 0.9129,
+            "solver_lineage": "electronsim",
+            "verdict": "PASS",
+            "wall_s": 0.2141475
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.0020142876364294946,
+            "relative_to_median_pass_lineage": 0.8013,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "PASS",
+            "wall_s": 0.1879675
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.002220514849437996,
+            "relative_to_median_pass_lineage": 1.0871,
+            "solver_lineage": "ohmic",
+            "verdict": "PASS",
+            "wall_s": 0.255003
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.0007131846382865386,
+            "relative_to_median_pass_lineage": 2.509,
+            "solver_lineage": "zams",
+            "verdict": "PASS",
+            "wall_s": 0.588546
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "HEADLINE_STRONG",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28750952,
+            "cpu_samples_ns": [
+              6.28750952,
+              6.28658628,
+              6.29246632,
+              6.28670868,
+              6.28822712
+            ],
+            "dram_chase_ns": 139.844035,
+            "dram_samples_ns": [
+              139.966754,
+              139.75587,
+              139.832159,
+              140.212523,
+              139.844035
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.8614082,
+            "l3_samples_ns": [
+              12.9189758,
+              12.8614082,
+              12.8505363,
+              12.8362694,
+              12.8685799
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.8614082,
+            "quick": false,
+            "stream_triad_gbs": 49.1030877,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.6231757,
+              49.0588856,
+              49.1070345,
+              49.1125549,
+              49.1030877
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28804076,
+            "cpu_samples_ns": [
+              6.28804076,
+              6.28805552,
+              6.28828036,
+              6.28547712,
+              6.28563672
+            ],
+            "dram_chase_ns": 139.966479,
+            "dram_samples_ns": [
+              140.295191,
+              139.966479,
+              139.705623,
+              140.215306,
+              139.483597
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.0037727,
+            "l3_samples_ns": [
+              13.0796471,
+              13.0488281,
+              13.0037727,
+              12.9686813,
+              12.909359
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.0037727,
+            "quick": false,
+            "stream_triad_gbs": 48.9486327,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.7297806,
+              48.9296284,
+              49.0001049,
+              49.0678296,
+              48.9486327
+            ]
+          },
+          "bw_drift_frac": 0.00316,
+          "calib_version": 3,
+          "cpu_drift_frac": 8e-05,
+          "drift_frac": 0.00316,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [
+          "electronsim",
+          "ohmic",
+          "ucb-spice3-c",
+          "zams"
+        ],
+        "consensus_max_pairwise_q": 0.0015784438136588561,
+        "consensus_model_backend_count": 2,
+        "consensus_model_backends": [
+          "ohmic-native-hdl",
+          "openvaf-r-osdi"
+        ],
+        "consensus_solver_lineage_count": 4,
+        "deck_id": "ihp-fpll-charge-pump-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.6276,
+            "solver_lineage": "electronsim",
+            "voting_status": "CONVERGED"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.587387,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.899687,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1.688946,
+            "solver_lineage": "zams",
+            "voting_status": "CONVERGED"
+          }
+        },
+        "is_headline_scored": true,
+        "is_provisional_scored": false,
+        "lineage_audit": {
+          "electronsim": {
+            "active_members": [
+              "electronsim"
+            ],
+            "members": [
+              "electronsim"
+            ],
+            "status": "VOTED"
+          },
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "ngspice-47"
+            ],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          },
+          "zams": {
+            "active_members": [
+              "zams"
+            ],
+            "members": [
+              "zams"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "zams": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "schema_version": "osb/4",
+        "self_conv_required": false,
+        "shared_model": false,
+        "t_tier_s": 0.7636435
+      },
+      "deck_id": "ihp-fpll-charge-pump-rc-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.0035360865357868107,
+          "verdict": "PASS",
+          "wall_s": 0.417079
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.012411694629587284,
+          "verdict": "PASS",
+          "wall_s": 0.376067
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.012246964018818304,
+          "verdict": "PASS",
+          "wall_s": 0.577005
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.002158715652580264,
+          "verdict": "PASS",
+          "wall_s": 1.36062
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-fpll-charge-pump-rc-pex",
+        "neutral_baseline_s": 0.67386575,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.004754362832899336,
+            "relative_to_median_pass_lineage": 0.842,
+            "solver_lineage": "electronsim",
+            "verdict": "PASS",
+            "wall_s": 0.5673845
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.003357979888929547,
+            "relative_to_median_pass_lineage": 0.7201,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "PASS",
+            "wall_s": 0.48526400000000003
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.007850946065885975,
+            "relative_to_median_pass_lineage": 1.158,
+            "solver_lineage": "ohmic",
+            "verdict": "PASS",
+            "wall_s": 0.780347
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.0047280804727799575,
+            "relative_to_median_pass_lineage": 1.4421,
+            "solver_lineage": "zams",
+            "verdict": "PASS",
+            "wall_s": 0.9717705
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "HEADLINE_STRONG",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.32991452,
+            "cpu_samples_ns": [
+              6.33067004,
+              6.33311724,
+              6.32991452,
+              6.32558928,
+              6.32669128
+            ],
+            "dram_chase_ns": 140.114964,
+            "dram_samples_ns": [
+              141.84525,
+              140.114964,
+              140.132762,
+              139.695747,
+              140.07462
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.9770355,
+            "l3_samples_ns": [
+              13.4676476,
+              12.9795189,
+              12.9770355,
+              12.9321747,
+              12.9727669
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.9770355,
+            "quick": false,
+            "stream_triad_gbs": 49.1414622,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.9113869,
+              49.2384246,
+              49.228164,
+              49.1414622,
+              49.1391964
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.35637944,
+            "cpu_samples_ns": [
+              6.37374752,
+              6.37043708,
+              6.35637944,
+              6.35103976,
+              6.34701412
+            ],
+            "dram_chase_ns": 141.014184,
+            "dram_samples_ns": [
+              141.300326,
+              140.899339,
+              141.014184,
+              140.891557,
+              141.176579
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.0961723,
+            "l3_samples_ns": [
+              13.1229134,
+              13.0961723,
+              13.0806084,
+              13.0996437,
+              13.058712
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.0961723,
+            "quick": false,
+            "stream_triad_gbs": 49.0868714,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.832925,
+              48.9844531,
+              49.1963161,
+              49.2517155,
+              49.0868714
+            ]
+          },
+          "bw_drift_frac": 0.00111,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00418,
+          "drift_frac": 0.00418,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [],
+        "consensus_max_pairwise_q": null,
+        "consensus_model_backend_count": 0,
+        "consensus_model_backends": [],
+        "consensus_solver_lineage_count": 0,
+        "deck_id": "ihp-oa-gnss-lna-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.042311,
+            "solver_lineage": "electronsim",
+            "voting_status": "CRASH"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1.507956,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CRASH"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 3.115374,
+            "solver_lineage": "ohmic",
+            "voting_status": "CRASH"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 300.062944,
+            "solver_lineage": "zams",
+            "voting_status": "TIMEOUT"
+          }
+        },
+        "is_headline_scored": false,
+        "is_provisional_scored": false,
+        "lineage_audit": {},
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "NO_CONVERGENCE"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "NO_CONVERGENCE"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "NO_CONVERGENCE"
+          },
+          "zams": {
+            "consensus_lineages_without": [],
+            "in_consensus": false,
+            "lolo_support": 0,
+            "lolo_weak": false,
+            "quorum_without_lineage": "NO_CONVERGENCE"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "NO_CONVERGENCE",
+        "schema_version": "osb/4",
+        "self_conv_required": false,
+        "shared_model": false,
+        "t_tier_s": null
+      },
+      "deck_id": "ihp-oa-gnss-lna-rc-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 0.041891
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "UNSCORED_NO_CONSENSUS",
+          "wall_s": 3.73755
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 3.049013
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "TIMEOUT",
+          "wall_s": 300.092024
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-oa-gnss-lna-rc-pex",
+        "neutral_baseline_s": null,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "NO_CONVERGENCE",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "electronsim",
+            "verdict": "CRASH",
+            "wall_s": 0.041884
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "UNSCORED_NO_CONSENSUS",
+            "wall_s": 4.54576
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "ohmic",
+            "verdict": "CRASH",
+            "wall_s": 3.063867
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": false,
+            "lolo_support": 0,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "zams",
+            "verdict": "TIMEOUT",
+            "wall_s": 300.102129
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "UNSCORED",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28776324,
+            "cpu_samples_ns": [
+              6.28770324,
+              6.28894724,
+              6.2868212,
+              6.28776324,
+              6.28871724
+            ],
+            "dram_chase_ns": 138.790726,
+            "dram_samples_ns": [
+              138.899889,
+              138.790726,
+              139.132525,
+              138.649927,
+              138.471591
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.0218201,
+            "l3_samples_ns": [
+              13.1794434,
+              13.0254021,
+              12.9533806,
+              13.0218201,
+              12.9817238
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.0218201,
+            "quick": false,
+            "stream_triad_gbs": 49.3849848,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.92046,
+              49.2949629,
+              49.3849848,
+              49.4237246,
+              49.3895961
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28573028,
+            "cpu_samples_ns": [
+              6.28563908,
+              6.28573028,
+              6.28572628,
+              6.29175468,
+              6.28734788
+            ],
+            "dram_chase_ns": 139.6425,
+            "dram_samples_ns": [
+              139.697852,
+              139.433244,
+              139.249362,
+              139.6425,
+              139.675128
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.246315,
+            "l3_samples_ns": [
+              13.3934097,
+              13.2510834,
+              13.246315,
+              13.1733742,
+              13.1828384
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.246315,
+            "quick": false,
+            "stream_triad_gbs": 49.5020401,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              49.0441237,
+              49.48237,
+              49.5020401,
+              49.5225144,
+              49.5218058
+            ]
+          },
+          "bw_drift_frac": 0.00237,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00032,
+          "drift_frac": 0.00237,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [
+          "ohmic",
+          "ucb-spice3-c"
+        ],
+        "consensus_max_pairwise_q": 0.016507019276051596,
+        "consensus_model_backend_count": 2,
+        "consensus_model_backends": [
+          "ohmic-native-hdl",
+          "openvaf-r-osdi"
+        ],
+        "consensus_solver_lineage_count": 2,
+        "deck_id": "ihp-radar-vco-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.029085,
+            "solver_lineage": "electronsim",
+            "voting_status": "CRASH"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 3.797299,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 2.731572,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": false,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.078026,
+            "solver_lineage": "zams",
+            "voting_status": "CRASH"
+          }
+        },
+        "is_headline_scored": false,
+        "is_provisional_scored": true,
+        "lineage_audit": {
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "ngspice-47"
+            ],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": false,
+            "lolo_support": 2,
+            "lolo_weak": false,
+            "quorum_without_lineage": "PROVISIONAL_CONSENSUS"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [],
+            "in_consensus": true,
+            "lolo_support": 1,
+            "lolo_weak": false,
+            "quorum_without_lineage": "SINGLE_SOLVER"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [],
+            "in_consensus": true,
+            "lolo_support": 1,
+            "lolo_weak": false,
+            "quorum_without_lineage": "SINGLE_SOLVER"
+          },
+          "zams": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": false,
+            "lolo_support": 2,
+            "lolo_weak": false,
+            "quorum_without_lineage": "PROVISIONAL_CONSENSUS"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "PROVISIONAL_CONSENSUS",
+        "schema_version": "osb/4",
+        "self_conv_required": false,
+        "shared_model": false,
+        "t_tier_s": 3.2644355000000003
+      },
+      "deck_id": "ihp-radar-vco-rc-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 0.028608
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.11033497593110335,
+          "verdict": "PASS_PROVISIONAL",
+          "wall_s": 1.500307
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.1164860506199514,
+          "verdict": "PASS_PROVISIONAL",
+          "wall_s": 1.076637
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": null,
+          "verdict": "CRASH",
+          "wall_s": 0.079529
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-radar-vco-rc-pex",
+        "neutral_baseline_s": 2.5603935,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "PROVISIONAL_CONSENSUS",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": false,
+            "lolo_support": 2,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "electronsim",
+            "verdict": "CRASH",
+            "wall_s": 0.029756
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": true,
+            "lolo_support": 1,
+            "max_q_vs_consensus": 0.016435623781402373,
+            "relative_to_median_pass_lineage": 1.0556,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "PASS_PROVISIONAL",
+            "wall_s": 2.702693
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": true,
+            "lolo_support": 1,
+            "max_q_vs_consensus": 0.05436303499284414,
+            "relative_to_median_pass_lineage": 0.9444,
+            "solver_lineage": "ohmic",
+            "verdict": "PASS_PROVISIONAL",
+            "wall_s": 2.418094
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": false,
+            "lolo_support": 2,
+            "max_q_vs_consensus": null,
+            "relative_to_median_pass_lineage": null,
+            "solver_lineage": "zams",
+            "verdict": "CRASH",
+            "wall_s": 0.079964
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "PROVISIONAL",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28813668,
+            "cpu_samples_ns": [
+              6.28697708,
+              6.28813668,
+              6.29091188,
+              6.28924112,
+              6.28719508
+            ],
+            "dram_chase_ns": 139.63802,
+            "dram_samples_ns": [
+              139.554693,
+              139.63802,
+              139.743726,
+              139.247962,
+              139.834627
+            ],
+            "iters": 5,
+            "l3_chase_ns": 13.126442,
+            "l3_samples_ns": [
+              13.2068939,
+              13.126442,
+              13.0830688,
+              13.1423492,
+              13.0819244
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 13.126442,
+            "quick": false,
+            "stream_triad_gbs": 48.6725311,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.3962388,
+              48.7592779,
+              48.7055766,
+              48.6725311,
+              48.6476395
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.29495764,
+            "cpu_samples_ns": [
+              6.2959288,
+              6.29589324,
+              6.29495764,
+              6.288796,
+              6.2908884
+            ],
+            "dram_chase_ns": 142.232774,
+            "dram_samples_ns": [
+              142.232774,
+              142.583351,
+              140.253645,
+              142.139648,
+              142.94185
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.9856033,
+            "l3_samples_ns": [
+              13.0568237,
+              12.9973488,
+              12.9737816,
+              12.9856033,
+              12.9633255
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.9856033,
+            "quick": false,
+            "stream_triad_gbs": 48.6758938,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.529068,
+              48.6758938,
+              48.7718943,
+              48.7753012,
+              48.6285361
+            ]
+          },
+          "bw_drift_frac": 7e-05,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00108,
+          "drift_frac": 0.00108,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [
+          "electronsim",
+          "ohmic",
+          "ucb-spice3-c",
+          "zams"
+        ],
+        "consensus_max_pairwise_q": 0.038270945848880834,
+        "consensus_model_backend_count": 2,
+        "consensus_model_backends": [
+          "ohmic-native-hdl",
+          "openvaf-r-osdi"
+        ],
+        "consensus_solver_lineage_count": 4,
+        "deck_id": "ihp-rfid-clk-ext-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.926658,
+            "solver_lineage": "electronsim",
+            "voting_status": "CONVERGED"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 0.518864,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 1.651496,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 8.127109,
+            "solver_lineage": "zams",
+            "voting_status": "CONVERGED"
+          }
+        },
+        "is_headline_scored": true,
+        "is_provisional_scored": false,
+        "lineage_audit": {
+          "electronsim": {
+            "active_members": [
+              "electronsim"
+            ],
+            "members": [
+              "electronsim"
+            ],
+            "status": "VOTED"
+          },
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "ngspice-47"
+            ],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          },
+          "zams": {
+            "active_members": [
+              "zams"
+            ],
+            "members": [
+              "zams"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "zams": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "schema_version": "osb/4",
+        "self_conv_required": false,
+        "shared_model": false,
+        "t_tier_s": 1.289077
+      },
+      "deck_id": "ihp-rfid-clk-ext-rc-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.08614562583074035,
+          "verdict": "PASS",
+          "wall_s": 0.532295
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.9860714571987829,
+          "verdict": "PASS",
+          "wall_s": 0.27742
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 1.3230517275121207,
+          "verdict": "WRONG_ANSWER",
+          "wall_s": 0.986736
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.034041762016635016,
+          "verdict": "PASS",
+          "wall_s": 7.714694
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-rfid-clk-ext-rc-pex",
+        "neutral_baseline_s": 1.1402467500000002,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.03055847171131081,
+            "relative_to_median_pass_lineage": 0.6525,
+            "solver_lineage": "electronsim",
+            "verdict": "PASS",
+            "wall_s": 0.7440225
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.07404601516776164,
+            "relative_to_median_pass_lineage": 0.3729,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "PASS",
+            "wall_s": 0.42518100000000003
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.10235439007287528,
+            "relative_to_median_pass_lineage": 1.3475,
+            "solver_lineage": "ohmic",
+            "verdict": "PASS",
+            "wall_s": 1.5364710000000001
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.18052936409536746,
+            "relative_to_median_pass_lineage": 6.1719,
+            "solver_lineage": "zams",
+            "verdict": "PASS",
+            "wall_s": 7.037516
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "HEADLINE_STRONG",
+        "timing_status": "STABLE"
+      }
+    },
+    {
+      "calib_blocks": [
+        {
+          "accepted": true,
+          "after": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.28889972,
+            "cpu_samples_ns": [
+              6.29055452,
+              6.28934132,
+              6.28773368,
+              6.28889972,
+              6.28630808
+            ],
+            "dram_chase_ns": 139.840537,
+            "dram_samples_ns": [
+              140.12075,
+              139.528996,
+              139.840537,
+              140.142871,
+              139.537827
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.9734077,
+            "l3_samples_ns": [
+              13.168644,
+              13.0152969,
+              12.9653206,
+              12.9556694,
+              12.9734077
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.9734077,
+            "quick": false,
+            "stream_triad_gbs": 48.9111747,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.6440097,
+              48.9265695,
+              48.843953,
+              48.9111747,
+              48.9913414
+            ]
+          },
+          "attempt": 1,
+          "before": {
+            "anon_hugepages_kb": 0,
+            "calib_version": 3,
+            "cpu_compute_ns": 6.286213,
+            "cpu_samples_ns": [
+              6.28739104,
+              6.285571,
+              6.28834628,
+              6.286213,
+              6.28325744
+            ],
+            "dram_chase_ns": 140.026541,
+            "dram_samples_ns": [
+              140.32273,
+              139.492599,
+              140.026541,
+              140.074584,
+              139.965183
+            ],
+            "iters": 5,
+            "l3_chase_ns": 12.8693771,
+            "l3_samples_ns": [
+              12.9902306,
+              12.9714241,
+              12.8693771,
+              12.8428688,
+              12.8191414
+            ],
+            "pinned_cpu": 0,
+            "pointer_chase_ns": 12.8693771,
+            "quick": false,
+            "stream_triad_gbs": 48.8810817,
+            "thp": "madvise",
+            "triad_samples_gbs": [
+              48.6989562,
+              48.8837411,
+              48.8815713,
+              48.7590803,
+              48.8810817
+            ]
+          },
+          "bw_drift_frac": 0.00062,
+          "calib_version": 3,
+          "cpu_drift_frac": 0.00043,
+          "drift_frac": 0.00062,
+          "failed_metrics": [],
+          "policy_id": "osb4-calib-v3-cpu5-bw10"
+        }
+      ],
+      "consensus": {
+        "consensus_lineages": [
+          "electronsim",
+          "ohmic",
+          "ucb-spice3-c",
+          "zams"
+        ],
+        "consensus_max_pairwise_q": 0.0442839849519795,
+        "consensus_model_backend_count": 2,
+        "consensus_model_backends": [
+          "ohmic-native-hdl",
+          "openvaf-r-osdi"
+        ],
+        "consensus_solver_lineage_count": 4,
+        "deck_id": "ihp-ttihp-delay-rc-pex",
+        "dissenting_lineages": [],
+        "engine_dispositions": {
+          "electronsim": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 18.878816,
+            "solver_lineage": "electronsim",
+            "voting_status": "CONVERGED"
+          },
+          "ngspice-47": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 12.255548,
+            "solver_lineage": "ucb-spice3-c",
+            "voting_status": "CONVERGED"
+          },
+          "ohmic": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "ohmic-native-hdl",
+            "model_binary_sha256": null,
+            "ref_wall_s": 17.393312,
+            "solver_lineage": "ohmic",
+            "voting_status": "CONVERGED"
+          },
+          "zams": {
+            "eligible_for_pass": true,
+            "eligible_to_vote": true,
+            "gate_status": "ELIGIBLE",
+            "model_backend": "openvaf-r-osdi",
+            "model_binary_sha256": null,
+            "ref_wall_s": 26.449849,
+            "solver_lineage": "zams",
+            "voting_status": "CONVERGED"
+          }
+        },
+        "is_headline_scored": true,
+        "is_provisional_scored": false,
+        "lineage_audit": {
+          "electronsim": {
+            "active_members": [
+              "electronsim"
+            ],
+            "members": [
+              "electronsim"
+            ],
+            "status": "VOTED"
+          },
+          "ohmic": {
+            "active_members": [
+              "ohmic"
+            ],
+            "members": [
+              "ohmic"
+            ],
+            "status": "VOTED"
+          },
+          "ucb-spice3-c": {
+            "active_members": [
+              "ngspice-47"
+            ],
+            "members": [
+              "ngspice-47"
+            ],
+            "status": "VOTED"
+          },
+          "zams": {
+            "active_members": [
+              "zams"
+            ],
+            "members": [
+              "zams"
+            ],
+            "status": "VOTED"
+          }
+        },
+        "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+        "lineage_version": "2027-01-02-r3",
+        "lolo_audit": {
+          "electronsim": {
+            "consensus_lineages_without": [
+              "ohmic",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ohmic": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ucb-spice3-c",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "ucb-spice3-c": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "zams"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          },
+          "zams": {
+            "consensus_lineages_without": [
+              "electronsim",
+              "ohmic",
+              "ucb-spice3-c"
+            ],
+            "in_consensus": true,
+            "lolo_support": 3,
+            "lolo_weak": false,
+            "quorum_without_lineage": "STRONG_CONSENSUS"
+          }
+        },
+        "lolo_weak_any": false,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "schema_version": "osb/4",
+        "self_conv_required": true,
+        "shared_model": false,
+        "t_tier_s": 18.136064
+      },
+      "deck_id": "ihp-ttihp-delay-rc-pex",
+      "default_rows": {
+        "electronsim": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.3384985963316265,
+          "verdict": "PASS",
+          "wall_s": 7.983081
+        },
+        "ngspice-47": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 2.6121811665855024,
+          "verdict": "WRONG_ANSWER",
+          "wall_s": 3.838498
+        },
+        "ohmic": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.9766485301242953,
+          "verdict": "PASS",
+          "wall_s": 6.618307
+        },
+        "zams": {
+          "deduplicated": false,
+          "max_q_vs_consensus": 0.047657835572396896,
+          "verdict": "PASS",
+          "wall_s": 24.218961
+        }
+      },
+      "host_unstable": false,
+      "pdk": "ihp-sg13g2",
+      "phase_c_scored": {
+        "deck_id": "ihp-ttihp-delay-rc-pex",
+        "neutral_baseline_s": 14.07553975,
+        "pdk": "ihp-sg13g2",
+        "quorum_tier": "STRONG_CONSENSUS",
+        "rows": {
+          "electronsim": {
+            "engine_id": "electronsim",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.04053791646830314,
+            "relative_to_median_pass_lineage": 1.0811,
+            "solver_lineage": "electronsim",
+            "verdict": "PASS",
+            "wall_s": 15.2168965
+          },
+          "ngspice-47": {
+            "engine_id": "ngspice-47",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.42895521371805345,
+            "relative_to_median_pass_lineage": 0.5826,
+            "solver_lineage": "ucb-spice3-c",
+            "verdict": "PASS",
+            "wall_s": 8.2004095
+          },
+          "ohmic": {
+            "engine_id": "ohmic",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.4238549895161598,
+            "relative_to_median_pass_lineage": 1.0351,
+            "solver_lineage": "ohmic",
+            "verdict": "PASS",
+            "wall_s": 14.569786
+          },
+          "zams": {
+            "engine_id": "zams",
+            "in_consensus": true,
+            "lolo_support": 3,
+            "max_q_vs_consensus": 0.5389260354241214,
+            "relative_to_median_pass_lineage": 0.9649,
+            "solver_lineage": "zams",
+            "verdict": "PASS",
+            "wall_s": 13.581293500000001
+          }
+        },
+        "schema_version": "osb/4",
+        "shared_model": false,
+        "table_bucket": "HEADLINE_STRONG",
+        "timing_status": "STABLE"
+      }
+    }
+  ],
+  "lineage_registry_sha256": "a70e22cc2b6a4ab6344a86364d69d9846dcc94c214c54566f18e2a2977e326f2",
+  "pairwise_matrix": {
+    "electronsim": {
+      "electronsim": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.0
+      },
+      "ngspice-47": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 0.733
+      },
+      "ohmic": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.248
+      },
+      "zams": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 2.461
+      }
+    },
+    "ngspice-47": {
+      "electronsim": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.364
+      },
+      "ngspice-47": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.0
+      },
+      "ohmic": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.702
+      },
+      "zams": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 3.357
+      }
+    },
+    "ohmic": {
+      "electronsim": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 0.802
+      },
+      "ngspice-47": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 0.588
+      },
+      "ohmic": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.0
+      },
+      "zams": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.973
+      }
+    },
+    "zams": {
+      "electronsim": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 0.406
+      },
+      "ngspice-47": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 0.298
+      },
+      "ohmic": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 0.507
+      },
+      "zams": {
+        "n_common": 5,
+        "n_strong": 5,
+        "ratio": 1.0
+      }
+    }
+  },
+  "roster": [
+    "electronsim",
+    "ngspice-47",
+    "ohmic",
+    "zams"
+  ],
+  "schema_version": "osb/4",
+  "suite_id": "ihp-core-v0.4"
+}

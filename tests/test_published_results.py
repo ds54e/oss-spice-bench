@@ -68,16 +68,25 @@ class TestPublishedResults(unittest.TestCase):
                 got_sha = hashlib.sha256((rdir / rel_f).read_bytes()).hexdigest()
                 self.assertEqual(got_sha, expected_sha, f"tampered file {rel['version']}/{rel_f}")
 
-            # Public hygiene on top-level markdown files
-            for md in sorted(rdir.glob("*.md")):
-                assert_clean_public_text(md.read_text(encoding="utf-8"), context=str(md.relative_to(REPO_ROOT)))
+            # Public hygiene on all markdown and JSON files inside the release directory
+            for doc in sorted(p for p in rdir.rglob("*") if p.is_file() and p.suffix in (".md", ".json")):
+                assert_clean_public_text(doc.read_text(encoding="utf-8"), context=str(doc.relative_to(REPO_ROOT)))
 
             # Live deterministic replay for current-generation published releases
             if rel.get("replayable_by_current_cli"):
-                ri = rdir / "replay_inputs.json"
-                self.assertTrue(ri.is_file(), f"replayable release {rel['version']} missing replay_inputs.json")
-                rc = cli_main(["replay", "--inputs", str(ri), "--published-dir", str(rdir)])
-                self.assertEqual(rc, 0)
+                replay_subdirs = rel.get("replayable_suites")
+                if replay_subdirs:
+                    for sub in replay_subdirs:
+                        sdir = rdir / sub
+                        ri = sdir / "replay_inputs.json"
+                        self.assertTrue(ri.is_file(), f"replayable suite {rel['version']}/{sub} missing replay_inputs.json")
+                        rc = cli_main(["replay", "--inputs", str(ri), "--published-dir", str(sdir)])
+                        self.assertEqual(rc, 0)
+                else:
+                    ri = rdir / "replay_inputs.json"
+                    self.assertTrue(ri.is_file(), f"replayable release {rel['version']} missing replay_inputs.json")
+                    rc = cli_main(["replay", "--inputs", str(ri), "--published-dir", str(rdir)])
+                    self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":

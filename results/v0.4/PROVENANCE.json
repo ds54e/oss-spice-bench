@@ -1,0 +1,57 @@
+{
+  "aws_platform": {
+    "base_image": "ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a",
+    "calib_version": "calib-v3",
+    "ebs_root_gb": 60,
+    "instance_type": "m8a.2xlarge",
+    "memory_limit_gb": 24,
+    "region": "ap-northeast-1",
+    "swap_total_kb": 0,
+    "threads": 8,
+    "tmpfs_scratch_gb": 6
+  },
+  "common_cutoff_utc": "2027-01-02T06:28:12Z",
+  "freeze_commit_sha": "3a5df745943f4496329c99b77483238a9fb794f7",
+  "lineage_version": "2027-01-02-r3",
+  "openvaf_compiler": {
+    "name": "OpenVAF-Reloaded",
+    "sha256": "b12b7b1726d103e18c2588c3a1f91f8475cf03df8a3bde14d919797d221e3110",
+    "version": "v24.0.2mob"
+  },
+  "protocol_schema": "osb/4",
+  "release_version": "v0.4.0",
+  "suites": [
+    {
+      "admitted_decks": 8,
+      "campaign_id": "v04-ihp-core",
+      "default_wrong_answer_count": 2,
+      "host_unstable_decks": 0,
+      "provisional_consensus_decks": 1,
+      "recommended_wrong_answer_count": 0,
+      "replay_dir": "results/v0.4/ihp-core",
+      "strong_consensus_decks": 5,
+      "suite_id": "ihp-core-v0.4",
+      "unscored_decks": 2,
+      "vms_executed": 4
+    },
+    {
+      "admitted_decks": 2,
+      "campaign_id": "v04-sky130-large",
+      "default_wrong_answer_count": 0,
+      "host_unstable_decks": 0,
+      "provisional_consensus_decks": 1,
+      "recommended_wrong_answer_count": 0,
+      "replay_dir": "results/v0.4/sky130-large",
+      "strong_consensus_decks": 0,
+      "suite_id": "sky130-large-v0.4",
+      "unscored_decks": 1,
+      "vms_executed": 8
+    }
+  ],
+  "uniform_toolchain": {
+    "c": "gcc-14",
+    "cxx": "g++-14",
+    "fortran": "gfortran-14",
+    "rust": "1.101.0"
+  }
+}
