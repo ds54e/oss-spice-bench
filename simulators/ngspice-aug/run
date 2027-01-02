@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""v0.5 ngspice-augmentation (s179) container adapter (os.execvp signal preservation)."""
+# SPDX-License-Identifier: Apache-2.0
+import argparse
+import os
+from pathlib import Path
+
+ALLOWED_SETTINGS = {
+    "default": ("klu", None, "1e-3"),
+    "klu-1e-3": ("klu", None, "1e-3"),
+    "klu-1e-4": ("klu", None, "1e-4"),
+    "reltol-3e-5": ("klu", None, "3e-5"),
+    "klu-1e-5": ("klu", None, "1e-5"),
+    "klu-gear-1e-4": ("klu", "gear", "1e-4"),
+    "sparse-1e-3": ("sparse", None, "1e-3"),
+    "sparse-1e-4": ("sparse", None, "1e-4"),
+    "sparse-1e-5": ("sparse", None, "1e-5"),
+    "ref-a": ("klu", "trap", "3e-5"),
+    "ref-b": ("klu", "gear", "3e-5"),
+}
+
+
+def parse_setting(setting, default_solver="klu"):
+    s = (setting or "default").strip().lower()
+    if s not in ALLOWED_SETTINGS:
+        raise SystemExit(f"unsupported ngspice setting {setting!r}; allowed: {sorted(ALLOWED_SETTINGS)}")
+    solver, method, reltol = ALLOWED_SETTINGS[s]
+    if s == "default" and default_solver == "sparse":
+        solver = "sparse"
+    return solver, method, reltol
+
+
+def _expand_osdi_args(raw_list):
+    out = []
+    for item in raw_list:
+        for tok in str(item).split(","):
+            tok = tok.strip()
+            if tok:
+                out.append(tok)
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--deck", type=Path, required=True)
+    p.add_argument("--raw", type=Path, required=True)
+    p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--solver", choices=("klu", "sparse"), default="klu")
+    p.add_argument("--setting", default="default")
+    p.add_argument("--osdi", action="append", default=[])
+    args = p.parse_args()
+
+    solver, method, reltol = parse_setting(args.setting, default_solver=args.solver)
+    home = Path(os.environ.get("HOME", "/work/home"))
+    home.mkdir(parents=True, exist_ok=True)
+    lines = ["set ngbehavior=hsa", "set ng_nomodcheck", f"set num_threads={args.threads}"]
+    if solver == "klu":
+        lines.append("option klu")
+    if method == "gear":
+        lines.append("option method=gear maxord=2")
+    elif method == "trap":
+        lines.append("option method=trap")
+    if reltol:
+        lines.append(f"option reltol={reltol}")
+    for osdi_path in _expand_osdi_args(args.osdi):
+        lines.append(f"osdi {osdi_path}")
+    (home / ".spiceinit").write_text("\n".join(lines) + "\n")
+
+    os.environ["HOME"] = str(home)
+    os.environ["OMP_NUM_THREADS"] = str(args.threads)
+    os.execvp("ngspice", ["ngspice", "-b", "-r", str(args.raw), str(args.deck)])
+
+
+if __name__ == "__main__":
+    main()

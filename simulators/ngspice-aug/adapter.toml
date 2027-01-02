@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+engine_id = "ngspice-aug"
+adapter_version = "v0.5.0-ngspice-aug-s179"
+license_engine = "BSD-3-Clause"
+spdx_license = "BSD-3-Clause"
+model_backend = "builtin_c_bsim4_plus_osdi"
+supports_threads = [1, 4, 8]
+supports_pdks = ["sky130A", "ihp-sg13g2"]
+upstream_repo = "https://github.com/sawmacharles/ngspice_augmentation-src"
+pinned_tag = "s179"
+pinned_commit = "4c3642cf5d7412b9893521d1c0646a5d83cbd107"
+build_mode = "source_native"
+notes = "Derived ngspice fork (s179, flatB/capbase/capflat optimizations; zero default tolerance/shunt drift, auto-KLU enabled by default at >=2000 nodes; shares ucb-spice3-c solver_lineage with ngspice-47)."
+
+[profiles.default]
+flags = []
+
+[profiles.reference]
+flags = ["--setting", "reltol-3e-5"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "osb/4 uniform REFERENCE profile: option klu + reltol=3e-5"
+
+[profiles.core_recommended]
+flags = ["--setting", "klu-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "ngspice-augmentation s179: option klu + reltol=1e-4 (KLU + OpenMP 8T, upstream defaults)"
+
+[profiles.large_recommended]
+flags = ["--setting", "klu-1e-4"]
+profile_origin = "standard_engineering_default"
+help_doc_ref = "ngspice-augmentation s179: option klu + reltol=1e-4 (KLU + OpenMP 8T, upstream defaults)"

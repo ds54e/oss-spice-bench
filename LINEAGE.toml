@@ -12,10 +12,11 @@
 #   explicitly via model_backends + binary SHA rather than conflated with model independence.
 
 schema_version = "osb/4"
-lineage_version = "2027-01-02-r3"
+lineage_version = "2027-01-02-r4"
 
 [engines.ngspice-47]
 solver_lineage = "ucb-spice3-c"
+designated_lineage_voter = true
 spdx_license = "BSD-3-Clause"
 upstream_repo = "https://sourceforge.net/projects/ngspice/"
 pinned_tag = "47"
@@ -24,8 +25,20 @@ rationale = "Canonical UCB SPICE3 / CIDER / XSPICE C codebase."
 sky130 = "ucb-bsim4-4.8.3-c"
 ihp-sg13g2 = "openvaf-r-osdi"
 
+[engines.ngspice-aug]
+solver_lineage = "ucb-spice3-c"
+designated_lineage_voter = false
+spdx_license = "BSD-3-Clause"
+upstream_repo = "https://github.com/sawmacharles/ngspice_augmentation-src"
+pinned_tag = "s179"
+rationale = "Derived ngspice fork (s179: flatB/capbase/capflat; zero tolerance/shunt default drift, auto-KLU enabled >=2000 nodes); shares ucb-spice3-c lineage with ngspice-47."
+[engines.ngspice-aug.model_backends]
+sky130 = "ucb-bsim4-4.8.3-c"
+ihp-sg13g2 = "openvaf-r-osdi"
+
 [engines.neospice]
 solver_lineage = "ucb-spice3-c"
+designated_lineage_voter = false
 spdx_license = "MIT"
 upstream_repo = "https://github.com/razorback16/neospice"
 pinned_tag = "v0.3.1"
@@ -74,7 +87,7 @@ sky130 = "sansho-bsim4"
 solver_lineage = "zams"
 spdx_license = "Apache-2.0"
 upstream_repo = "https://github.com/ds54e/zams"
-pinned_tag = "v0.82.0"
+pinned_tag = "v0.83.0"
 rationale = "Independent Rust SPICE engine; SKY130 uses bsim4-4.8.3-osdi-ecl (UCB BSIM4 4.8.3 C ancestry, disclosed)."
 [engines.zams.model_backends]
 sky130 = "ucb-bsim4-4.8.3-c"

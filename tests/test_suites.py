@@ -63,14 +63,26 @@ class TestOsb4Suites(unittest.TestCase):
         ledger_path = suite_dir / "candidate_ledger.jsonl"
         self.assertTrue(ledger_path.is_file())
         ledger_rows = [json.loads(ln) for ln in ledger_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        for row in ledger_rows:
+            self.assertRegex(row["deck_sha256"], SHA64_RE, f"invalid ledger deck_sha256 in {suite_dir.name}: {row.get('deck_id')}")
+            self.assertRegex(row["commit_sha"], SHA40_RE, f"invalid ledger commit_sha in {suite_dir.name}: {row.get('deck_id')}")
+            self.assertNotIn(" ", row["spdx_license"], f"non-SPDX space in ledger spdx_license: {row['spdx_license']!r}")
         ledger_by_mid = {r["manifest_deck_id"]: r for r in ledger_rows if r.get("manifest_deck_id")}
 
         pdk_id = manifest["pdk_id"]
+        self.assertLessEqual(len(manifest["roster"]), 7, f"{suite_dir.name} exceeds 7-seat Primary cap")
+        lineage_counts: dict[str, int] = {}
         for eng in manifest["roster"]:
             self.assertIn(eng, reg["engines"], f"{eng} missing from LINEAGE.toml")
             self.assertTrue(
                 reg["engines"][eng].get("model_backends", {}).get(pdk_id),
                 f"{eng} lacks verified model_backend for PDK {pdk_id} in LINEAGE.toml",
+            )
+            lin = reg["engines"][eng]["solver_lineage"]
+            lineage_counts[lin] = lineage_counts.get(lin, 0) + 1
+            self.assertLessEqual(
+                lineage_counts[lin], 2,
+                f"{suite_dir.name} exceeds <=2 same-lineage Primary seat cap for {lin}: {lineage_counts}",
             )
 
         owners = []
@@ -162,10 +174,38 @@ class TestOsb4Suites(unittest.TestCase):
         lineages = {reg["engines"][e]["solver_lineage"] for e in m["roster"]}
         self.assertEqual(len(lineages), 4)
 
+    def test_ihp_large_v05_suite(self) -> None:
+        m = self._validate_suite(REPO_ROOT / "suites" / "ihp-large-v0.5", "v05-ihp-large")
+        self.assertEqual(m["track"], "large")
+        self.assertEqual(len(m["decks"]), 2)
+        for d in m["decks"]:
+            self.assertGreaterEqual(d["static_audit"]["node_count"], 10000)
+            self.assertEqual(d["static_audit"]["negative_cap_count"], 0)
+        self.assertRegex(m["pdk"]["commit"], SHA40_RE)
+        self.assertRegex(m["pdk"]["openvaf_compiler"]["sha256"], SHA64_RE)
+        reg, _ = load_lineage_registry(REPO_ROOT / "LINEAGE.toml")
+        # 5 engines across 4 distinct lineages (ngspice-47 + ngspice-aug share ucb-spice3-c <= 2 cap)
+        lineages = [reg["engines"][e]["solver_lineage"] for e in m["roster"]]
+        self.assertEqual(len(set(lineages)), 4)
+        self.assertLessEqual(lineages.count("ucb-spice3-c"), 2)
+
+    def test_sky130_large_v05_suite(self) -> None:
+        m = self._validate_suite(REPO_ROOT / "suites" / "sky130-large-v0.5", "v05-sky130-large")
+        self.assertEqual(m["track"], "large")
+        self.assertEqual(len(m["decks"]), 2)
+        for d in m["decks"]:
+            self.assertGreaterEqual(d["static_audit"]["node_count"], 10000)
+            self.assertEqual(d["static_audit"]["negative_cap_count"], 0)
+        # Org-disjoint from sky130-large-v0.4
+        v04 = json.loads((REPO_ROOT / "suites/sky130-large-v0.4/manifest.json").read_text(encoding="utf-8"))
+        v04_orgs = {d["owner"].lower() for d in v04["decks"]}
+        v05_orgs = {d["owner"].lower() for d in m["decks"]}
+        self.assertTrue(v04_orgs.isdisjoint(v05_orgs), f"org overlap with v0.4 Large: {v04_orgs & v05_orgs}")
+
 
 class TestOsb4Adapters(unittest.TestCase):
-    def test_all_8_adapters_have_reference_profile_and_reltol_3e5(self) -> None:
-        engines = ["ngspice-47", "sumac", "ohmic", "neospice", "xyce", "sansho", "zams", "electronsim"]
+    def test_all_9_adapters_have_reference_profile_and_reltol_3e5(self) -> None:
+        engines = ["ngspice-47", "ngspice-aug", "sumac", "ohmic", "neospice", "xyce", "sansho", "zams", "electronsim"]
         for eng in engines:
             cfg = tomllib.loads((REPO_ROOT / "simulators" / eng / "adapter.toml").read_text(encoding="utf-8"))
             self.assertIn("reference", cfg["profiles"], f"{eng} missing [profiles.reference]")
@@ -175,8 +215,8 @@ class TestOsb4Adapters(unittest.TestCase):
 
     def test_zams_and_ngspice_multi_osdi_expansion(self) -> None:
         cfg = tomllib.loads((REPO_ROOT / "simulators/zams/adapter.toml").read_text(encoding="utf-8"))
-        self.assertEqual(cfg["pinned_tag"], "v0.82.0")
-        self.assertEqual(cfg["pinned_commit"], "f413b8932e3c04f0a9100fac36c8bab82b5e866f")
+        self.assertEqual(cfg["pinned_tag"], "v0.83.0")
+        self.assertEqual(cfg["pinned_commit"], "e8d4cc8a1ca2cfd39995f655c6818d38bda0df73")
         zmod = _load_script_module(REPO_ROOT / "simulators/zams/run", "adapter_zams_v04")
         self.assertEqual(zmod._expand_osdi_args([]), [zmod.DEFAULT_OSDI])
         self.assertEqual(

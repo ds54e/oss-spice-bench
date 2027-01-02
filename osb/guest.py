@@ -61,7 +61,38 @@ LARGE_FOLLOWUP_PHASE_ROLES = frozenset({
     "PHASE_B_DEFAULT",
     "PHASE_C_TIMED_EXCLUSIVE",
 })
-OSDI_ENGINES = frozenset({"ngspice-47", "electronsim", "zams"})
+OSDI_ENGINES = frozenset({"ngspice-47", "ngspice-aug", "electronsim", "zams"})
+
+
+def _resolve_subckt_audit_probe_nodes(deck: dict[str, Any]) -> list[str]:
+    """Map top-level stimulus probe_nodes through Xdut positional pins to subckt port names for asset audit."""
+    raw_probes = [str(p) for p in (deck.get("probe_nodes") or [])]
+    ports = [str(p) for p in (deck.get("ports") or [])]
+    if not raw_probes or not ports:
+        return raw_probes
+    port_lset = {p.lower() for p in ports}
+    if all(p.lower() in port_lset for p in raw_probes):
+        return raw_probes
+    xdut_pins: list[str] = []
+    for raw in str(deck.get("stimulus") or "").splitlines():
+        s = raw.strip()
+        if not s or s.startswith("*") or s.startswith("."):
+            continue
+        toks = s.split()
+        if toks and toks[0].lower() == "xdut":
+            xdut_pins = toks[1:-1]
+            break
+    if len(xdut_pins) != len(ports):
+        return raw_probes
+    mapped: list[str] = []
+    for pr in raw_probes:
+        pl = pr.lower()
+        if pl in port_lset:
+            mapped.append(pr)
+        else:
+            matches = [port for port, pin in zip(ports, xdut_pins) if pin.lower() == pl]
+            mapped.extend(matches if matches else [pr])
+    return mapped
 
 
 def _sha256_file(path: Path) -> str:
@@ -555,7 +586,7 @@ def stage_decks_from_manifest(
             asset_p,
             pdk=pdk_id,
             top_subckt=d.get("top_subckt"),
-            probe_nodes=list(d["probe_nodes"]),
+            probe_nodes=_resolve_subckt_audit_probe_nodes(d),
             declared_high_z=bool(d.get("declared_high_z", False)),
             deck_id=did,
         )

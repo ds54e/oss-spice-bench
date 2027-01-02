@@ -228,6 +228,7 @@ def inspect_and_validate_image_archive(
     index_bytes: bytes | None = None
     repositories_bytes: bytes | None = None
     oci_blobs: dict[str, bytes] = {}
+    oci_blob_digests: dict[str, str] = {}
     member_count = 0
     layer_link_count = 0
 
@@ -344,10 +345,18 @@ def inspect_and_validate_image_archive(
                 fh = tf.extractfile(member)
                 require(fh is not None, "failed reading repositories from archive")
                 repositories_bytes = fh.read()
-            elif clean.startswith("blobs/sha256/") and member.size <= 4 * 1024 * 1024:
+            elif clean.startswith("blobs/sha256/"):
                 fh = tf.extractfile(member)
-                if fh is not None:
-                    oci_blobs[clean] = fh.read()
+                require(fh is not None, f"failed reading OCI blob from archive: {clean}")
+                bh = hashlib.sha256()
+                if member.size <= 4 * 1024 * 1024:
+                    bdata = fh.read()
+                    bh.update(bdata)
+                    oci_blobs[clean] = bdata
+                else:
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        bh.update(chunk)
+                oci_blob_digests[clean] = bh.hexdigest()
 
         for src, dst in layer_symlinks:
             require(
@@ -407,8 +416,11 @@ def inspect_and_validate_image_archive(
     require(repo_tags is None or repo_tags == [],
             f"tagless archive required; found non-empty RepoTags={repo_tags!r}")
     cfg_digest = _extract_config_digest(str(entry.get("Config", "")))
+    cfg_hex = cfg_digest.split(":", 1)[1]
+    cfg_blob_rel = f"blobs/sha256/{cfg_hex}"
 
     has_oci_index = False
+    oci_manifest_digest: str | None = None
     if index_bytes is not None:
         has_oci_index = True
         idx = strict_json_loads(index_bytes.decode("utf-8"))
@@ -434,12 +446,30 @@ def inspect_and_validate_image_archive(
         oci_cfg = (oci_man.get("config") or {}).get("digest")
         require(oci_cfg == cfg_digest,
                 f"OCI index.json config digest {oci_cfg!r} != manifest.json config digest {cfg_digest!r}")
+        require(cfg_blob_rel in oci_blob_digests, f"OCI config blob missing from archive: {cfg_blob_rel}")
+        require(
+            oci_blob_digests[cfg_blob_rel] == cfg_hex,
+            f"OCI config blob digest mismatch: {cfg_blob_rel}",
+        )
+        oci_manifest_digest = mdig
+    elif cfg_blob_rel in oci_blob_digests:
+        require(
+            oci_blob_digests[cfg_blob_rel] == cfg_hex,
+            f"OCI config blob digest mismatch: {cfg_blob_rel}",
+        )
 
+    valid_ids = {cfg_digest}
+    if oci_manifest_digest is not None:
+        valid_ids.add(oci_manifest_digest)
     if want_id is not None:
-        require(cfg_digest == want_id, f"archive config digest {cfg_digest} != expected {want_id}")
+        require(
+            want_id in valid_ids,
+            f"archive digest mismatch: expected {want_id}, got config={cfg_digest} oci_manifest={oci_manifest_digest}",
+        )
 
     return {
         "config_digest": cfg_digest,
+        "oci_manifest_digest": oci_manifest_digest,
         "has_oci_index": has_oci_index,
         "member_count": member_count,
         "layer_link_count": layer_link_count,
@@ -677,8 +707,18 @@ def load_image_archive(
     require(p_load.returncode == 0, f"{runtime} load failed: {l_err.decode('utf-8', 'replace')[-400:]}")
 
     actual = _inspect_local_image_id(runtime, norm_id)
-    require(actual == norm_id, f"loaded image_id mismatch after load: got {actual!r}, expected {norm_id!r}")
-    return {"image_id": norm_id, "archive_check": check}
+    verified_ids = [norm_id]
+    for cid in (check.get("config_digest"), check.get("oci_manifest_digest")):
+        if cid and cid not in verified_ids:
+            verified_ids.append(cid)
+    if actual not in verified_ids:
+        for cand in verified_ids[1:]:
+            got = _inspect_local_image_id(runtime, cand)
+            if got in verified_ids:
+                actual = got
+                break
+    require(actual in verified_ids, f"loaded image_id mismatch after load: got {actual!r}, expected one of {verified_ids!r}")
+    return {"image_id": actual, "archive_check": check}
 
 
 def ensure_engine_image(
@@ -761,15 +801,18 @@ def ensure_engine_image(
                     and s3_meta.get("engine_build_id") == prov["engine_build_id"]
                     and s3_meta.get("environment_id") == environment_id
                     and s3_meta.get("cpu_sig_sha256") == sig["cpu_sig_sha256"]
+                    and isinstance(s3_meta.get("tar_zst_sha256"), str)
+                    and bool(_HEX64_RE.fullmatch(s3_meta["tar_zst_sha256"]))
                     and validate_compiler_probe(s3_meta.get("compiler_probe"), require_rust=require_rust)
                 ):
                     want_id = normalize_image_id(str(s3_meta["image_id"]))
-                    load_image_archive(
+                    loaded = load_image_archive(
                         runtime,
                         s3_archive_path,
                         expected_image_id=want_id,
                         expected_tar_zst_sha256=s3_meta.get("tar_zst_sha256"),
                     )
+                    loaded_id = normalize_image_id(str(loaded["image_id"]))
                     meta_path.parent.mkdir(parents=True, exist_ok=True)
                     local_rec = {
                         "schema_version": CACHE_SCHEMA_VERSION,
@@ -778,15 +821,16 @@ def ensure_engine_image(
                         "environment_id": environment_id,
                         "engine_build_id": prov["engine_build_id"],
                         "cpu_sig_sha256": sig["cpu_sig_sha256"],
-                        "image_id": want_id,
+                        "image_id": loaded_id,
                         "compiler_probe": s3_meta["compiler_probe"],
                         "created_at": int(time.time()),
                     }
                     tmp_m = meta_path.with_name(f".{meta_path.name}.{os.getpid()}.tmp")
                     tmp_m.write_text(canonical_json(local_rec) + "\n", encoding="utf-8")
                     os.replace(tmp_m, meta_path)
-                    lease = acquire_image_lease(leases_dir, want_id)
-                    prov["image_id"] = want_id
+                    lease = acquire_image_lease(leases_dir, loaded_id)
+                    prov["image_id"] = loaded_id
+                    prov["config_digest"] = loaded["archive_check"]["config_digest"]
                     prov["compiler_probe"] = s3_meta["compiler_probe"]
                     prov["cache_key"] = cache_key
                     prov["cpu_sig_sha256"] = sig["cpu_sig_sha256"]
@@ -794,7 +838,7 @@ def ensure_engine_image(
                         "status": "BUILT",
                         "cache_status": "S3_HIT",
                         "cache_key": cache_key,
-                        "image_tag": want_id,
+                        "image_tag": loaded_id,
                         "provenance": prov,
                         "lease": lease,
                     }

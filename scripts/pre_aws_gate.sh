@@ -55,14 +55,14 @@ echo "LEGACY_REF_SCAN_OK"
 echo "=== 5. Full Python Unit, Suite, Provenance & Guest-Script Syntax Suite ==="
 python3 -m unittest discover -s tests -v
 
-echo "=== 6. AWS Guest Script Syntax Verification (Both Active Suites) ==="
+echo "=== 6. AWS Guest Script Syntax Verification (All Active Suites) ==="
 python3 - <<PY
 import json, subprocess
 from pathlib import Path
 from osb.campaign import build_osb4_aws_vm_guest_script
 
 sha = "${HEAD_SHA}"
-for suite_dir in ("suites/ihp-core-v0.4", "suites/sky130-large-v0.4"):
+for suite_dir in ("suites/ihp-core-v0.4", "suites/sky130-large-v0.4", "suites/ihp-large-v0.5", "suites/sky130-large-v0.5"):
     plan = json.loads((Path(suite_dir) / "vm_plan.json").read_text(encoding="utf-8"))
     for job in plan["jobs"]:
         script = build_osb4_aws_vm_guest_script(
@@ -77,7 +77,9 @@ for suite_dir in ("suites/ihp-core-v0.4", "suites/sky130-large-v0.4"):
             expected_commit=sha,
             mandatory_self_conv_decks=job["mandatory_self_conv_decks"],
             has_prior_ref_waveforms=(job["phase_role"] != "ALL_PHASES_INTERLEAVED" and job["phase_role"] != "PHASE_A_REFERENCE"),
-            cache_mode="local",
+            cache_mode="s3-rw" if "v0.5" in suite_dir else "local",
+            s3_cache_bucket="osb4-image-cache-example" if "v0.5" in suite_dir else None,
+            has_s3_hmac_keyring=("v0.5" in suite_dir),
         )
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     print(f"GUEST_SCRIPTS_OK: {suite_dir} ({len(plan['jobs'])} VMs)")

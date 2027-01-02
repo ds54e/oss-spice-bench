@@ -36,8 +36,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class TestBuildAndCache(unittest.TestCase):
-    def test_all_8_simulators_uniform_gcc14_and_model_licenses(self) -> None:
-        engines = ["ngspice-47", "sumac", "ohmic", "neospice", "xyce", "sansho", "zams", "electronsim"]
+    def test_all_9_simulators_uniform_gcc14_and_model_licenses(self) -> None:
+        engines = ["ngspice-47", "ngspice-aug", "sumac", "ohmic", "neospice", "xyce", "sansho", "zams", "electronsim"]
         for eng in engines:
             sdir = REPO_ROOT / "simulators" / eng
             self.assertTrue((sdir / "Dockerfile").is_file(), f"missing Dockerfile for {eng}")
@@ -136,15 +136,71 @@ class TestBuildAndCache(unittest.TestCase):
             info = inspect_and_validate_image_archive(leg, expected_image_id=cfg_digest)
             self.assertEqual(info["config_digest"], cfg_digest)
 
-            oci_man_bytes = json.dumps({"config": {"digest": cfg_digest}}).encode()
+            oci_cfg_bytes = b'{"architecture":"amd64","os":"linux"}'
+            oci_cfg_hex = hashlib.sha256(oci_cfg_bytes).hexdigest()
+            oci_cfg_digest = f"sha256:{oci_cfg_hex}"
+            oci_man_bytes = json.dumps({"config": {"digest": oci_cfg_digest}}).encode()
             oci_man_hex = hashlib.sha256(oci_man_bytes).hexdigest()
             oci_ok = tdir / "oci_ok.tar"
             _make_tar(oci_ok, {
-                "manifest.json": json.dumps([{"Config": f"blobs/sha256/{cfg_hex}", "RepoTags": []}]).encode(),
+                "manifest.json": json.dumps([{"Config": f"blobs/sha256/{oci_cfg_hex}", "RepoTags": []}]).encode(),
+                "index.json": json.dumps({"manifests": [{"digest": f"sha256:{oci_man_hex}", "annotations": {}}]}).encode(),
+                f"blobs/sha256/{oci_man_hex}": oci_man_bytes,
+                f"blobs/sha256/{oci_cfg_hex}": oci_cfg_bytes,
+            })
+            oci_res = inspect_and_validate_image_archive(oci_ok, expected_image_id=oci_cfg_digest)
+            self.assertTrue(oci_res["has_oci_index"])
+            self.assertEqual(oci_res["oci_manifest_digest"], f"sha256:{oci_man_hex}")
+            # Docker 28 / containerd 2.2 reports OCI manifest digest as docker image inspect {{.Id}}
+            oci_by_man = inspect_and_validate_image_archive(oci_ok, expected_image_id=f"sha256:{oci_man_hex}")
+            self.assertEqual(oci_by_man["config_digest"], oci_cfg_digest)
+            with self.assertRaisesRegex(ValueError, "archive digest mismatch"):
+                inspect_and_validate_image_archive(oci_ok, expected_image_id=f"sha256:{'9' * 64}")
+
+            # Tampered OCI config blob content (small AND >4 MiB) and missing config blob MUST fail closed
+            oci_missing_cfg = tdir / "oci_missing_cfg.tar"
+            _make_tar(oci_missing_cfg, {
+                "manifest.json": json.dumps([{"Config": f"blobs/sha256/{oci_cfg_hex}", "RepoTags": []}]).encode(),
                 "index.json": json.dumps({"manifests": [{"digest": f"sha256:{oci_man_hex}", "annotations": {}}]}).encode(),
                 f"blobs/sha256/{oci_man_hex}": oci_man_bytes,
             })
-            self.assertTrue(inspect_and_validate_image_archive(oci_ok, expected_image_id=cfg_digest)["has_oci_index"])
+            with self.assertRaisesRegex(ValueError, "OCI config blob missing"):
+                inspect_and_validate_image_archive(oci_missing_cfg, expected_image_id=f"sha256:{oci_man_hex}")
+
+            oci_bad_cfg = tdir / "oci_bad_cfg.tar"
+            _make_tar(oci_bad_cfg, {
+                "manifest.json": json.dumps([{"Config": f"blobs/sha256/{oci_cfg_hex}", "RepoTags": []}]).encode(),
+                "index.json": json.dumps({"manifests": [{"digest": f"sha256:{oci_man_hex}", "annotations": {}}]}).encode(),
+                f"blobs/sha256/{oci_man_hex}": oci_man_bytes,
+                f"blobs/sha256/{oci_cfg_hex}": b'{"tampered":true}',
+            })
+            with self.assertRaisesRegex(ValueError, "OCI config blob digest mismatch"):
+                inspect_and_validate_image_archive(oci_bad_cfg, expected_image_id=f"sha256:{oci_man_hex}")
+
+            oci_big_bad_cfg = tdir / "oci_big_bad_cfg.tar"
+            _make_tar(oci_big_bad_cfg, {
+                "manifest.json": json.dumps([{"Config": f"blobs/sha256/{oci_cfg_hex}", "RepoTags": []}]).encode(),
+                "index.json": json.dumps({"manifests": [{"digest": f"sha256:{oci_man_hex}", "annotations": {}}]}).encode(),
+                f"blobs/sha256/{oci_man_hex}": oci_man_bytes,
+                f"blobs/sha256/{oci_cfg_hex}": b"X" * (4 * 1024 * 1024 + 64),
+            })
+            with self.assertRaisesRegex(ValueError, "OCI config blob digest mismatch"):
+                inspect_and_validate_image_archive(oci_big_bad_cfg, expected_image_id=f"sha256:{oci_man_hex}")
+
+            # Exercise load_image_archive OCI manifest digest -> config digest fallback (Docker 28 -> Docker 27/Podman)
+            from osb.cache import load_image_archive
+            oci_man_id = f"sha256:{oci_man_hex}"
+            fake_proc = mock.MagicMock(returncode=0, stdout=io.BytesIO(b""))
+            fake_proc.communicate.return_value = (b"", b"")
+            with mock.patch("osb.cache.subprocess.Popen", return_value=fake_proc), \
+                 mock.patch("osb.cache._inspect_local_image_id", side_effect=[None, oci_cfg_digest]):
+                loaded = load_image_archive("docker", oci_ok, expected_image_id=oci_man_id)
+                self.assertEqual(loaded["image_id"], oci_cfg_digest)
+                self.assertEqual(loaded["archive_check"]["oci_manifest_digest"], oci_man_id)
+            with mock.patch("osb.cache.subprocess.Popen", return_value=fake_proc), \
+                 mock.patch("osb.cache._inspect_local_image_id", return_value=f"sha256:{'e' * 64}"):
+                with self.assertRaisesRegex(ValueError, "loaded image_id mismatch"):
+                    load_image_archive("docker", oci_ok, expected_image_id=oci_man_id)
 
             bad_tag = tdir / "bad_tag.tar"
             _make_tar(bad_tag, {"manifest.json": json.dumps([{"Config": f"{cfg_hex}.json", "RepoTags": ["evil:latest"]}]).encode()})

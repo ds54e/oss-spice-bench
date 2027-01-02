@@ -110,15 +110,26 @@ class TestOsb4Guest(unittest.TestCase):
             (osdi_dir / "psp103_nqs.osdi").write_bytes(b"fake")
             extra = build_engine_extra_args(
                 pdk_id="ihp-sg13g2",
-                roster=["ngspice-47", "ohmic", "electronsim", "zams"],
+                roster=["ngspice-47", "ngspice-aug", "ohmic", "electronsim", "zams"],
                 manifest=ihp_m,
                 pdk_layout=layout,
                 osdi_dir=osdi_dir,
             )
             self.assertEqual(len(extra["ngspice-47"]), 10)
+            self.assertEqual(len(extra["ngspice-aug"]), 10)
+            self.assertIn("/osdi/psp103.osdi", extra["ngspice-aug"])
             self.assertIn("/osdi/psp103_nqs.osdi", extra["zams"])
             self.assertIn("/pdk/verilog-a/psp103/psp103.va", extra["ohmic"])
             self.assertNotIn("/pdk/verilog-a/psp103/psp103_nqs.va", extra["ohmic"])
+
+            # Bracket-free stimulus probe mapping to subckt ports for Zero-All asset static_audit
+            from osb.guest import _resolve_subckt_audit_probe_nodes
+            mapped = _resolve_subckt_audit_probe_nodes({
+                "ports": ["A[0]", "Q[1]", "Q[0]", "VDD", "VSS"],
+                "probe_nodes": ["q0", "q1"],
+                "stimulus": "Xdut 0 q1 q0 vdd 0 macro",
+            })
+            self.assertEqual(mapped, ["Q[0]", "Q[1]"])
 
     def test_parse_raw_to_waveform_and_canary_gates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
